@@ -1,0 +1,19 @@
+title: Audit Node-RED
+views:
+  - title: Activité
+    cards:
+      - type: markdown
+        title: Derniers parcours Node-RED
+        content: |-
+          {% for r in state_attr('sensor.node_red_audit', 'records') or [] %}
+          **{{ r.observed | e }} · {{ r.action | e }} {{ r.entity | e }}** ({{ r.stage | e }})
+
+          {{ r.path[0].type | e }} {{ r.topic | e }} → {{ r.path | map(attribute='name') | join(' → ') | e }}
+          {% if r.omitted %}({{ r.omitted }} étapes intermédiaires omises){% endif %}
+
+          Flux {{ r.path[0].flow | e }} · Trace {{ r.id | e }}
+
+          ---
+          {% else %}
+          En attente du premier événement.
+          {% endfor %}
