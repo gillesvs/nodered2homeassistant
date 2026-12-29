@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Node-RED Flow Audit","description":"Collect audit records from the configured MQTT broker."}},"abort":{"already_configured":"Already configured."}}}

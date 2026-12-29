@@ -1,0 +1,52 @@
+[
+    {
+        "id": "flow",
+        "type": "tab",
+        "label": "Audit smoke"
+    },
+    {
+        "id": "start",
+        "z": "flow",
+        "type": "inject",
+        "once": true,
+        "onceDelay": 1,
+        "wires": [
+            [
+                "step"
+            ]
+        ]
+    },
+    {
+        "id": "step",
+        "z": "flow",
+        "type": "change",
+        "rules": [],
+        "wires": [
+            [
+                "audit"
+            ]
+        ]
+    },
+    {
+        "id": "audit",
+        "z": "flow",
+        "type": "ha-flow-audit",
+        "action": "light.turn_on",
+        "entity": "light.test",
+        "stage": "requested",
+        "wires": [
+            [
+                "out"
+            ]
+        ]
+    },
+    {
+        "id": "out",
+        "z": "flow",
+        "type": "debug",
+        "active": true,
+        "console": true,
+        "complete": "payload",
+        "wires": []
+    }
+]

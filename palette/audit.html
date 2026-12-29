@@ -1,0 +1,18 @@
+<script type="text/javascript">
+RED.nodes.registerType('ha-flow-audit', {
+    category: 'Home Assistant', color: '#80cbc4', inputs: 1, outputs: 1,
+    defaults: {
+        action: {value:'',required:true}, entity: {value:''},
+        stage: {value:'requested',required:true}
+    },
+    label: function() { return this.action || 'Audit HA'; }
+});
+</script>
+<script type="text/html" data-template-name="ha-flow-audit">
+<div class="form-row"><label for="node-input-action">Action HA</label><input id="node-input-action" placeholder="light.turn_on"></div>
+<div class="form-row"><label for="node-input-entity">Cible</label><input id="node-input-entity" placeholder="light.salon"></div>
+<div class="form-row"><label for="node-input-stage">Observation</label><select id="node-input-stage"><option value="requested">Demande</option><option value="returned">Retour du nœud</option><option value="error">Erreur</option></select></div>
+</script>
+<script type="text/html" data-help-name="ha-flow-audit">
+<p>Relier la sortie à MQTT out avec topic vide. Placer ce nœud en dérivation avant une action HA, après sa sortie, ou après un nœud Catch.</p>
+</script>
