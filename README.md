@@ -1,4 +1,4 @@
-# node-red2home-assistant full audit trail
+# node-red to home-assistant full audit trail
 
 English | [Français](README.fr.md)
 
