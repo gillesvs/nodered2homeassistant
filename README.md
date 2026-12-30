@@ -10,13 +10,13 @@ Follow Node-RED routes, their MQTT outputs, home actions and problems from Home 
 
 1. Connect Node-RED and the MQTT integration of Home Assistant to the same broker. Allow Node-RED to publish to `nodered_audit/v1/records` and Home Assistant to read this topic.
 2. In HACS, add [this repository](https://github.com/gillesvs/nodered2homeassistant) as a custom repository of type **Integration**, download it and restart Home Assistant. Then add **Node-RED Flow Audit** in **Devices & services**. To install by hand, copy `custom_components/nodered2homeassistant` to the `custom_components` folder of your configuration.
-3. Install **node-red-contrib-home-assistant-flow-audit** from the Node-RED palette manager. Add a single **Audit HA global** node wired to an **mqtt out** node with an empty topic.
-4. In the collector, choose the scope (*Périmètre*), the filter and the timeout. Click **Activer l’audit des actions** (enable action audit) to capture the service and the resolved targets of HA Action nodes, then deploy. Use this button again after adding or importing actions. Existing outputs are kept and conflicts are reported.
+3. Install **node-red-contrib-home-assistant-flow-audit** from the Node-RED palette manager. Add a single **Global HA audit** node wired to an **mqtt out** node with an empty topic.
+4. In the collector, choose the scope, the filter and the timeout. Click **Enable action audit** to capture the service and the resolved targets of HA Action nodes, then deploy. Use this button again after adding or importing actions. Existing outputs are kept and conflicts are reported.
 5. Add the **Node-RED audit journal** and **Node-RED flow** cards to a dashboard. The integration loads them itself: there is no resource to declare. For a dedicated page, paste [the audit view](dashboard/audit.yaml) into the raw configuration editor of an empty dashboard.
 
-To study causes, choose the scope **Toutes les sorties** (all outputs) and check **Valeurs** (values) in the collector. The Node-RED editor of the palette is in French for now.
+To study causes, choose the scope **All outputs** and check **Values** in the collector.
 
-The cards are shown in French or English, following the language of Home Assistant.
+The cards and the palette are in French or English. The cards follow the language of Home Assistant, the palette that of the Node-RED editor.
 
 ## Audit journal
 
@@ -49,7 +49,7 @@ The timeline shows when each entity was active and when Node-RED acted. Tap a ro
 | Likely | An action targeted the entity at the same moment, without proof. This is the case of direct MQTT commands |
 | No Node-RED action seen | The card asks the logbook: automation, user or unknown origin |
 
-A certain link needs palette 0.4 or later, a new click on **Activer l’audit des actions**, then a deployment.
+A certain link needs palette 0.4 or later, a new click on **Enable action audit**, then a deployment.
 
 | Option | Purpose |
 | --- | --- |
@@ -67,8 +67,8 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 ## Upgrade
 
 - **From 0.5**: nothing to do. Reload the page if the “Calendar” view does not appear.
-- **From 0.4**: update the integration and restart. The database is converted at startup. You cannot go back to 0.4 afterwards without deleting `nodered2homeassistant.db`. The code of the palette has not changed since 0.4.
-- **From 0.3**: update the integration and the palette, restart, then click **Activer l’audit des actions** and deploy. The 100 existing records are imported. The state of `sensor.node_red_audit` becomes the number of records over 24 hours, and its `records` attribute is limited to the last 20.
+- **From 0.4**: update the integration and restart. The database is converted at startup. You cannot go back to 0.4 afterwards without deleting `nodered2homeassistant.db`. Since 0.4, only the languages of the palette have changed.
+- **From 0.3**: update the integration and the palette, restart, then click **Enable action audit** and deploy. The 100 existing records are imported. The state of `sensor.node_red_audit` becomes the number of records over 24 hours, and its `records` attribute is limited to the last 20.
 - **From 0.1 or 0.2**: the Home Assistant domain becomes `nodered2homeassistant`. Back up your configuration, remove the old **Node-RED Flow Audit** entry of the `nodered_audit` domain, install the new integration and add it from **Devices & services**. After a manual installation, also delete the old `custom_components/nodered_audit` folder. Existing records are imported. The MQTT topic and the manual audit node stay compatible.
 
 ## Choose how much to audit
@@ -81,7 +81,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 A route starts at the first sender that can be observed. Each record holds the path and the type of output. For MQTT, it holds the source topic when the input is MQTT, and the target topic when the output is MQTT. The real consumer of an MQTT message may be Home Assistant, another service or nobody.
 
-Service data is never published. Neither is the message body, unless **Valeurs** is checked: a summary of at most 6 simple fields is then kept, without those whose name suggests a code, a key or a password. The audit topic is reserved for carrying results. Changes of `sensor.node_red_audit` are ignored to avoid a loop. If you rename this sensor, exclude it from your triggers.
+Service data is never published. Neither is the message body, unless **Values** is checked: a summary of at most 6 simple fields is then kept, without those whose name suggests a code, a key or a password. The audit topic is reserved for carrying results. Changes of `sensor.node_red_audit` are ignored to avoid a loop. If you rename this sensor, exclude it from your triggers.
 
 The palette observes deliveries on wires and the completions that nodes report. In full mode, an intermediate step that passes the message on lets the next branch produce its record. A filter that ends the processing without passing anything on can also produce one. A node that builds a new message, such as a Function with `return {payload: …}`, keeps its trace: the step is then marked “trace rebuilt”. A node that groups several messages may attach the result to the last one received. A source event that delivers no message cannot be observed.
 
@@ -89,7 +89,7 @@ The timeout goes from 1 second to 24 hours (30 seconds by default). “No reply�
 
 The Home Assistant scope does not build routes that have no wired path to an HA Action or a manual audit. When the configuration contains dynamic links, subflows or Catch/Complete nodes, it keeps following the wires to preserve origins across tabs. Only HA calls then produce a record automatically. Full mode observes the wires of all active tabs.
 
-Each route is limited to its origin and its last 63 steps. The details of the sensor are excluded from Recorder. The manual **Audit HA** node remains available to add explicit observations, whatever the global filter.
+Each route is limited to its origin and its last 63 steps. The details of the sensor are excluded from Recorder. The manual **HA audit** node remains available to add explicit observations, whatever the global filter.
 
 ## Compatibility
 

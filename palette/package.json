@@ -15,7 +15,8 @@
   "files": [
     "audit.js",
     "audit.html",
-    "examples"
+    "examples",
+    "locales"
   ],
   "engines": {
     "node": ">=18"

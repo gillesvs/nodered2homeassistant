@@ -16,7 +16,7 @@ Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les action
 
 Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
 
-Les cartes s’affichent en français ou en anglais, selon la langue de Home Assistant.
+Les cartes et la palette existent en français et en anglais. Les cartes suivent la langue de Home Assistant, la palette celle de l’éditeur Node-RED.
 
 ## Journal d’audit
 
@@ -68,7 +68,7 @@ Aucune action particulière. Recharger la page si la vue « Calendrier » n’ap
 
 ### Mise à niveau depuis 0.4
 
-Mettre à jour l’intégration et redémarrer. La base est convertie au démarrage. Un retour à la 0.4 n’est ensuite plus possible sans supprimer `nodered2homeassistant.db`. Depuis la 0.4, le code de la palette n’a pas changé.
+Mettre à jour l’intégration et redémarrer. La base est convertie au démarrage. Un retour à la 0.4 n’est ensuite plus possible sans supprimer `nodered2homeassistant.db`. Depuis la 0.4, seules les langues de la palette ont changé.
 
 ### Mise à niveau depuis 0.3
 
