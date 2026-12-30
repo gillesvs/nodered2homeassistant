@@ -38,6 +38,41 @@ Un double-clic sur le nœud **Audit HA global** ouvre ses options :
 
 Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs**, comme sur l’image.
 
+### Signaler une action à la main : le nœud Audit HA
+
+Le nœud global trouve les actions tout seul, mais seulement celles qu’il reconnaît : nœuds Action Home Assistant, MQTT et HTTP. Quand un flux commande un appareil autrement (TCP, liaison série, KNX, ligne de commande), rien n’indique quelle entité est concernée. Le nœud **Audit HA**, avec une entrée et une sortie, permet de le dire soi-même.
+
+| | Audit HA global | Audit HA |
+| --- | --- | --- |
+| Nombre | Un seul pour tout Node-RED | Un par action à signaler |
+| Ce qu’il signale | Les actions qu’il reconnaît | L’action et l’entité saisies |
+| Filtres du nœud global | Les suit | Les ignore : toujours enregistré |
+
+Il fonctionne aussi sans le nœud global, pour ne suivre que quelques points.
+
+Dans cet exemple, un bouton ouvre une porte de garage en TCP :
+
+![Flux avec un nœud Audit HA à côté de la commande TCP, et un autre après un nœud Catch](docs/node-red-audit-flow.fr.png)
+
+- **Entrée** : la relier à côté de la commande, sur une branche parallèle, pour signaler la demande. La relier après un nœud **Catch** pour signaler un échec.
+- **Sortie** : la relier au nœud **mqtt out** au topic vide. Elle ne transporte que le bilan d’audit, pas le message d’origine : ne jamais placer ce nœud au milieu d’un flux.
+
+![Options du nœud Audit HA](docs/node-red-audit-node.fr.png)
+
+| Option | Rôle |
+| --- | --- |
+| **Action HA** | Action à afficher, par exemple `cover.open_cover`. Le nœud ne l’exécute pas |
+| **Cible** | Entité concernée, ou plusieurs séparées par des virgules |
+| **Observation** | Ce qui s’est passé à cet endroit : demande, retour du nœud ou erreur |
+
+**Action HA** et **Cible** acceptent aussi une propriété du message, par exemple `msg.entity`.
+
+Dans Home Assistant, la première carte explique pourquoi la porte s’est ouverte. Le journal montre l’échec du second appui, avec son parcours :
+
+![Le changement expliqué par la demande, et l’échec dans le journal](docs/node-red-audit-card.fr.png)
+
+Le lien reste « Probable » : la commande n’est pas passée par Home Assistant, qui ne peut pas la prouver.
+
 Les cartes et la palette existent en français et en anglais. Les cartes suivent la langue de Home Assistant, la palette celle de l’éditeur Node-RED.
 
 ## Journal d’audit
