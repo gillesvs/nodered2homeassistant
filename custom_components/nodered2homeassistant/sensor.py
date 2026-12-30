@@ -50,6 +50,15 @@ class AuditSensor(SensorEntity):
             return
         if any(previous["record"] == row["record"] for previous in self.records):
             return
-        self.records = [row, *self.records[:99]]
+        # A late completion replaces its timeout, including after an HA restart.
+        previous_rows = self.records
+        if row.get("attempt") and row["stage"] in ("timeout", "returned", "error"):
+            matching = [r for r in previous_rows if r.get("attempt") == row["attempt"]]
+            if row["stage"] == "timeout" and any(r["stage"] in ("returned", "error") for r in matching):
+                return
+            previous_rows = [r for r in previous_rows if not (
+                r.get("attempt") == row["attempt"] and r["stage"] == "timeout"
+            )]
+        self.records = [row, *previous_rows[:99]]
         self.store.async_delay_save(lambda: self.records, 1)
         self.async_write_ha_state()

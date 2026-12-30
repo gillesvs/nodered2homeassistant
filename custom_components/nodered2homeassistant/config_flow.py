@@ -1,7 +1,7 @@
 from homeassistant import config_entries
 
 
-class AuditFlow(config_entries.ConfigFlow, domain="nodered_audit"):
+class AuditFlow(config_entries.ConfigFlow, domain="nodered2homeassistant"):
     VERSION = 1
 
     async def async_step_user(self, user_input=None):
