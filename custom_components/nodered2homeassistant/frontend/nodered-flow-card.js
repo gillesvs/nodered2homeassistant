@@ -24,6 +24,8 @@ const BATCH = 60;
 /* Words. The French text is the key: anyone whose Home Assistant is not in French reads English. */
 
 export const ENGLISH = {
+    "nodered2homeassistant : journal d’audit": "nodered2homeassistant: audit journal",
+    "nodered2homeassistant : explication d’une entité": "nodered2homeassistant: explain an entity",
     "Demandé": "Requested",
     "Exécuté": "Done",
     "Erreur": "Error",
@@ -117,7 +119,7 @@ export const ENGLISH = {
     "Déclenché par {0}": "Triggered by {0}",
     "Afficher {0} événements de plus": "Show {0} more events",
     "L’historique commence le {0}. La durée de conservation se règle dans les options de l’intégration.": "The history starts on {0}. The options of the integration set how long it is kept.",
-    "L’intégration Node-RED Flow Audit n’est pas chargée. Vérifiez-la dans Appareils et services.": "The Node-RED Flow Audit integration is not loaded. Check it in Devices & services.",
+    "L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.": "The nodered2homeassistant integration is not loaded. Check it in Devices & services.",
     "Entité ou topic": "Entity or topic",
     "Toutes les entités": "All entities",
     "Pourquoi c’est arrivé": "Why it happened",
@@ -603,7 +605,7 @@ class NodeRedFlowCard extends HTMLElement {
         } catch (error) {
             if (this._request !== request) return;
             this._error = error?.code === "unknown_command" || error?.code === "not_found"
-                ? t("L’intégration Node-RED Flow Audit n’est pas chargée. Vérifiez-la dans Appareils et services.")
+                ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
                 : t`Lecture de l’historique impossible : ${error?.message || error}`;
         }
         this._render();
@@ -951,7 +953,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
         } catch (error) {
             if (this._request !== request) return;
             this._error = error?.code === "unknown_command" || error?.code === "not_found"
-                ? t("L’intégration Node-RED Flow Audit n’est pas chargée. Vérifiez-la dans Appareils et services.")
+                ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
                 : t`Lecture de l’historique impossible : ${error?.message || error}`;
         }
         this._render();
@@ -1157,8 +1159,8 @@ class NodeRedAuditCard extends NodeRedFlowCard {
 }
 
 const CARDS = [
-    [NodeRedAuditCard, "nodered-audit-card", "Journal d’audit Node-RED", "Filtre tout l’historique et rejoue chaque séquence Node-RED."],
-    [NodeRedFlowCard, "nodered-flow-card", "Flux Node-RED", "Montre quel flux Node-RED a causé un changement dans Home Assistant."],
+    [NodeRedAuditCard, "nodered-audit-card", "nodered2homeassistant : journal d’audit", "Filtre tout l’historique et rejoue chaque séquence Node-RED."],
+    [NodeRedFlowCard, "nodered-flow-card", "nodered2homeassistant : explication d’une entité", "Montre quel flux Node-RED a causé un changement dans Home Assistant."],
 ];
 
 // Home Assistant replaces the element registry while it starts. A card defined before that is lost.

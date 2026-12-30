@@ -5,7 +5,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 
-from .const import CONF_RETENTION, DEFAULT_RETENTION, DOMAIN
+from .const import CONF_RETENTION, DEFAULT_RETENTION, DOMAIN, NAME
 
 
 class AuditFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -20,7 +20,7 @@ class AuditFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id("nodered_audit")
         self._abort_if_unique_id_configured()
         if user_input is not None:
-            return self.async_create_entry(title="Node-RED Flow Audit", data={})
+            return self.async_create_entry(title=NAME, data={})
         return self.async_show_form(step_id="user")
 
 

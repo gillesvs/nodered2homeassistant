@@ -1,7 +1,6 @@
 <script type="text/javascript">
 RED.nodes.registerType('ha-flow-audit', {
-    // Node-RED cuts a category at its first hyphen: this one is non-breaking.
-    category: 'Node\u2011RED to Home Assistant', color: '#80cbc4', inputs: 1, outputs: 1,
+    category: 'nodered2homeassistant', color: '#80cbc4', inputs: 1, outputs: 1,
     defaults: {
         action: {value:'',required:true}, entity: {value:''},
         stage: {value:'requested',required:true}
@@ -29,7 +28,7 @@ RED.nodes.registerType('ha-flow-audit', {
     // Values written by earlier versions, safe to replace.
     const previous = ['($c := $outputData("data"); {"domain": $c.domain, "service": $c.service, "target": $c.target, "entity_id": $c.data.entity_id})'];
     // This command runs outside of a node, so it names the catalog itself.
-    const text = (key, n) => RED._("node-red-contrib-home-assistant-flow-audit/ha-flow-audit:notify." + key, { n });
+    const text = (key, n) => RED._("nodered2homeassistant/ha-flow-audit:notify." + key, { n });
     function enableActions() {
         const edits = [];
         let conflicts = 0;
@@ -67,7 +66,7 @@ RED.nodes.registerType('ha-flow-audit', {
     }
     RED.actions.add("ha-flow-audit:activer-l-audit-des-actions", enableActions);
     RED.nodes.registerType("ha-flow-audit-collector", {
-        category: "Node\u2011RED to Home Assistant", color: "#80cbc4", inputs: 0, outputs: 1,
+        category: "nodered2homeassistant", color: "#80cbc4", inputs: 0, outputs: 1,
         defaults: {
             name: { value: "" }, scope: { value: "ha" }, results: { value: "all" },
             values: { value: false },
@@ -93,7 +92,7 @@ RED.nodes.registerType('ha-flow-audit', {
 <p data-i18n="collector.enableHint">Prepares every Home Assistant Action node of this project. Deploy afterwards. Run it again after adding new Action nodes.</p>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit-collector">
-<p>Node-RED to Home Assistant: sends the trace of your flows to the integration of the same project. Place a single collector and wire it to an MQTT out node with an empty topic. The button of the collector adds an output property to Action nodes. Choose Action nodes, all outputs or all flows, then all results or only problems. A late reply corrects the record of its attempt.</p>
+<p>Sends the trace of your flows to the nodered2homeassistant integration of Home Assistant. Place a single collector and wire it to an MQTT out node with an empty topic. The button of the collector adds an output property to Action nodes. Choose Action nodes, all outputs or all flows, then all results or only problems. A late reply corrects the record of its attempt.</p>
 <p><b>All outputs</b> suits the study of causes: each Action node call, MQTT publication or HTTP request produces a record, without the noise of the other branches.</p>
 <p><b>Values</b> records a short summary of the triggering message (for example <code>occupancy: true</code>), of the published MQTT value and of the Switch rule followed. Fields and topics whose name suggests a code, a key or a password are ignored. Off by default.</p>
 </script>

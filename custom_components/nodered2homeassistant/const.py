@@ -1,6 +1,7 @@
-"""Constants for Node-RED Flow Audit."""
+"""Constants for nodered2homeassistant."""
 
 DOMAIN = "nodered2homeassistant"
+NAME = "nodered2homeassistant"
 TOPIC = "nodered_audit/v1/records"
 DATABASE = "nodered2homeassistant.db"
 CARD_URL = f"/{DOMAIN}/nodered-flow-card.js"

@@ -1,7 +1,7 @@
 {
-  "name": "node-red-contrib-home-assistant-flow-audit",
+  "name": "nodered2homeassistant",
   "version": "0.6.0",
-  "description": "Node-RED to Home Assistant: trace message routes and explain them in Home Assistant",
+  "description": "Trace Node-RED message routes and explain them in Home Assistant",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/gillesvs/nodered2homeassistant.git",

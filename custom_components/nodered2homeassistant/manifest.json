@@ -1,6 +1,6 @@
 {
   "domain": "nodered2homeassistant",
-  "name": "Node-RED Flow Audit",
+  "name": "nodered2homeassistant",
   "codeowners": [
     "@gillesvs"
   ],

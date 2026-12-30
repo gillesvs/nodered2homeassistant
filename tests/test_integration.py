@@ -311,3 +311,14 @@ async def test_upgrades_a_database_of_version_0_4(hass, mqtt_mock, hass_ws_clien
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert len((await query(client, category="light"))["records"]) == 1
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize(("title", "expected"), [("Node-RED Flow Audit", DOMAIN), ("Maison", "Maison")])
+async def test_renames_the_entry_unless_the_user_did(hass, mqtt_mock, title, expected):
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="nodered_audit", title=title)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.title == expected
+    assert hass.states.get("sensor.node_red_audit")
+    await hass.config_entries.async_unload(entry.entry_id)

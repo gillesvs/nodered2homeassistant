@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Audit des flux Node-RED",
+        "title": "nodered2homeassistant",
         "description": "Collecter les bilans publiés sur le courtier MQTT configuré."
       }
     },

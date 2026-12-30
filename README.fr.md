@@ -1,4 +1,4 @@
-# Node-RED to Home Assistant
+# nodered2homeassistant
 
 [English](README.md) | Français
 
@@ -9,10 +9,10 @@ Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les action
 ## Installation
 
 1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
-2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **Node-RED Flow Audit** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
-3. Installer **node-red-contrib-home-assistant-flow-audit** dans le gestionnaire de palettes Node-RED. Ses nœuds apparaissent dans la catégorie **Node-RED to Home Assistant**. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
+2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **nodered2homeassistant** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
+3. Installer **nodered2homeassistant** dans le gestionnaire de palettes Node-RED. Ses nœuds apparaissent dans la catégorie du même nom. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des nœuds Action** pour récupérer le service et les cibles résolues des nœuds Action de Home Assistant, puis déployer. Réutiliser ce bouton après un ajout ou un import de nœuds Action. Les sorties existantes sont conservées et les conflits sont signalés.
-5. Ajouter les cartes **Journal d’audit Node-RED** et **Flux Node-RED** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
+5. Ajouter les cartes **nodered2homeassistant : journal d’audit** et **nodered2homeassistant : explication d’une entité** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
 
 Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
 
@@ -64,7 +64,14 @@ La durée de conservation se règle de 1 à 90 jours dans les options de l’int
 
 ### Mise à niveau depuis 0.5
 
-Aucune action particulière. Recharger la page si la vue « Calendrier » n’apparaît pas.
+Le paquet npm devient `nodered2homeassistant`. Dans le dossier utilisateur de Node-RED (`/data` avec Docker), lancer les commandes ci-dessous, puis redémarrer Node-RED. Les flux ne changent pas : les types de nœuds sont les mêmes. Le gestionnaire de palettes ne permet pas cet échange, car il refuse de retirer des nœuds utilisés.
+
+```bash
+npm uninstall node-red-contrib-home-assistant-flow-audit
+npm install nodered2homeassistant
+```
+
+Dans Home Assistant, l’intégration prend son nouveau nom toute seule. L’historique, les réglages, le capteur et les tableaux de bord sont conservés. Recharger la page si la vue « Calendrier » n’apparaît pas.
 
 ### Mise à niveau depuis 0.4
 
