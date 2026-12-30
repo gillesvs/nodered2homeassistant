@@ -1,4 +1,4 @@
-"""Node-RED Flow Audit."""
+"""nodered2homeassistant."""
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 
 from . import hub as hub_module, websocket
-from .const import CARD_URL, DOMAIN
+from .const import CARD_URL, DOMAIN, NAME
 from .database import delete
 from .hub import AuditHub
 
@@ -29,6 +29,9 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
+    if entry.title == "Node-RED Flow Audit":
+        # Name given by versions up to 0.5. A title chosen by the user is kept.
+        hass.config_entries.async_update_entry(entry, title=NAME)
     if not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady("MQTT is not available")
     hub = AuditHub(hass, entry)

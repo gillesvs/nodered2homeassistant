@@ -1,20 +1,21 @@
 <script type="text/javascript">
 RED.nodes.registerType('ha-flow-audit', {
-    category: 'Home Assistant', color: '#80cbc4', inputs: 1, outputs: 1,
+    category: 'nodered2homeassistant', color: '#80cbc4', inputs: 1, outputs: 1,
     defaults: {
         action: {value:'',required:true}, entity: {value:''},
         stage: {value:'requested',required:true}
     },
-    label: function() { return this.action || 'Audit HA'; }
+    label: function() { return this.action || this._('audit.label'); },
+    paletteLabel: function() { return this._('audit.label'); }
 });
 </script>
 <script type="text/html" data-template-name="ha-flow-audit">
-<div class="form-row"><label for="node-input-action">Action HA</label><input id="node-input-action" placeholder="light.turn_on"></div>
-<div class="form-row"><label for="node-input-entity">Cible</label><input id="node-input-entity" placeholder="light.salon"></div>
-<div class="form-row"><label for="node-input-stage">Observation</label><select id="node-input-stage"><option value="requested">Demande</option><option value="returned">Retour du nœud</option><option value="error">Erreur</option></select></div>
+<div class="form-row"><label for="node-input-action" data-i18n="audit.action">HA action</label><input id="node-input-action" placeholder="light.turn_on"></div>
+<div class="form-row"><label for="node-input-entity" data-i18n="audit.target">Target</label><input id="node-input-entity" placeholder="light.salon"></div>
+<div class="form-row"><label for="node-input-stage" data-i18n="audit.observation">Observation</label><select id="node-input-stage"><option value="requested" data-i18n="audit.requested">Request</option><option value="returned" data-i18n="audit.returned">Node reply</option><option value="error" data-i18n="audit.error">Error</option></select></div>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit">
-<p>Relier la sortie à MQTT out avec topic vide. Placer ce nœud en dérivation avant une action HA, après sa sortie, ou après un nœud Catch.</p>
+<p>Wire the output to an MQTT out node with an empty topic. Place this node on a side branch before a Home Assistant Action node, after its output, or after a Catch node.</p>
 </script>
 <script type="text/javascript">
 (function () {
@@ -26,6 +27,8 @@ RED.nodes.registerType('ha-flow-audit', {
     };
     // Values written by earlier versions, safe to replace.
     const previous = ['($c := $outputData("data"); {"domain": $c.domain, "service": $c.service, "target": $c.target, "entity_id": $c.data.entity_id})'];
+    // This command runs outside of a node, so it names the catalog itself.
+    const text = (key, n) => RED._("nodered2homeassistant/ha-flow-audit:notify." + key, { n });
     function enableActions() {
         const edits = [];
         let conflicts = 0;
@@ -54,14 +57,16 @@ RED.nodes.registerType('ha-flow-audit', {
             RED.nodes.dirty(true);
             RED.view.redraw();
         }
-        RED.notify(edits.length + " action(s) préparée(s). " +
-            (conflicts ? conflicts + " conflit(s) sur msg._haFlowAuditCall. " : "") +
-            (legacy ? legacy + " ancienne(s) action(s) à mettre à niveau dans la palette HA. " : "") +
-            (edits.length ? "Déployer pour appliquer." : ""), (conflicts || legacy) ? "warning" : "info");
+        RED.notify([
+            text("prepared", edits.length),
+            conflicts && text("conflicts", conflicts),
+            legacy && text("legacy", legacy),
+            edits.length && text("deploy")
+        ].filter(Boolean).join(" "), (conflicts || legacy) ? "warning" : "info");
     }
     RED.actions.add("ha-flow-audit:activer-l-audit-des-actions", enableActions);
     RED.nodes.registerType("ha-flow-audit-collector", {
-        category: "Home Assistant", color: "#80cbc4", inputs: 0, outputs: 1,
+        category: "nodered2homeassistant", color: "#80cbc4", inputs: 0, outputs: 1,
         defaults: {
             name: { value: "" }, scope: { value: "ha" }, results: { value: "all" },
             values: { value: false },
@@ -69,7 +74,8 @@ RED.nodes.registerType('ha-flow-audit', {
                 return Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 86400;
             }}
         },
-        label: function () { return this.name || "Audit HA global"; },
+        label: function () { return this.name || this._("collector.label"); },
+        paletteLabel: function () { return this._("collector.label"); },
         oneditprepare: function () {
             $("#ha-flow-audit-enable").on("click", enableActions);
         }
@@ -77,16 +83,16 @@ RED.nodes.registerType('ha-flow-audit', {
 })();
 </script>
 <script type="text/html" data-template-name="ha-flow-audit-collector">
-<div class="form-row"><label for="node-input-name">Nom</label><input id="node-input-name"></div>
-<div class="form-row"><label for="node-input-scope">Périmètre</label><select id="node-input-scope"><option value="ha">Actions Home Assistant</option><option value="outputs">Toutes les sorties (HA, MQTT, HTTP)</option><option value="full">Tous les flux Node-RED</option></select></div>
-<div class="form-row"><label for="node-input-results">Résultats</label><select id="node-input-results"><option value="all">Tous les résultats</option><option value="errors">Erreurs et absences de retour</option></select></div>
-<div class="form-row"><label for="node-input-timeout">Délai (s)</label><input id="node-input-timeout" type="number" min="1" max="86400"></div>
-<div class="form-row"><label for="node-input-values">Valeurs</label><input id="node-input-values" type="checkbox" style="width:auto"> Enregistrer la valeur du déclencheur et la règle suivie</div>
-<div class="form-row"><button type="button" class="red-ui-button" id="ha-flow-audit-enable">Activer l’audit des actions</button></div>
-<p>Prépare toutes les actions de ce projet. Déployer ensuite. Relancer après l’ajout de nouvelles actions.</p>
+<div class="form-row"><label for="node-input-name" data-i18n="collector.name">Name</label><input id="node-input-name"></div>
+<div class="form-row"><label for="node-input-scope" data-i18n="collector.scope">Scope</label><select id="node-input-scope"><option value="ha" data-i18n="collector.scopeHa">Home Assistant Action nodes</option><option value="outputs" data-i18n="collector.scopeOutputs">All outputs (HA, MQTT, HTTP)</option><option value="full" data-i18n="collector.scopeFull">All Node-RED flows</option></select></div>
+<div class="form-row"><label for="node-input-results" data-i18n="collector.results">Results</label><select id="node-input-results"><option value="all" data-i18n="collector.resultsAll">All results</option><option value="errors" data-i18n="collector.resultsErrors">Errors and missing replies</option></select></div>
+<div class="form-row"><label for="node-input-timeout" data-i18n="collector.timeout">Timeout (s)</label><input id="node-input-timeout" type="number" min="1" max="86400"></div>
+<div class="form-row"><label for="node-input-values" data-i18n="collector.values">Values</label><input id="node-input-values" type="checkbox" style="width:auto"> <span data-i18n="collector.valuesHint">Record the trigger value and the rule followed</span></div>
+<div class="form-row"><button type="button" class="red-ui-button" id="ha-flow-audit-enable" data-i18n="collector.enable">Enable Action node audit</button></div>
+<p data-i18n="collector.enableHint">Prepares every Home Assistant Action node of this project. Deploy afterwards. Run it again after adding new Action nodes.</p>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit-collector">
-<p>Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Choisir les actions HA ou tous les flux, puis tous les résultats ou les anomalies. Un retour tardif corrige le bilan de la tentative.</p>
-<p><b>Toutes les sorties</b> convient à l’étude des causes : chaque action HA, publication MQTT ou requête HTTP produit un bilan, sans le bruit des autres branches.</p>
-<p><b>Valeurs</b> enregistre un résumé court du message déclencheur (par exemple <code>occupancy: true</code>), de la valeur MQTT publiée et de la règle Switch suivie. Les champs et topics dont le nom évoque un code, une clé ou un mot de passe sont ignorés. Désactivé par défaut.</p>
+<p>Sends the trace of your flows to the nodered2homeassistant integration of Home Assistant. Place a single collector and wire it to an MQTT out node with an empty topic. The button of the collector adds an output property to Action nodes. Choose Action nodes, all outputs or all flows, then all results or only problems. A late reply corrects the record of its attempt.</p>
+<p><b>All outputs</b> suits the study of causes: each Action node call, MQTT publication or HTTP request produces a record, without the noise of the other branches.</p>
+<p><b>Values</b> records a short summary of the triggering message (for example <code>occupancy: true</code>), of the published MQTT value and of the Switch rule followed. Fields and topics whose name suggests a code, a key or a password are ignored. Off by default.</p>
 </script>

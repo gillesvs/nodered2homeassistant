@@ -1,0 +1,33 @@
+{
+  "audit": {
+    "label": "HA audit",
+    "action": "HA action",
+    "target": "Target",
+    "observation": "Observation",
+    "requested": "Request",
+    "returned": "Node reply",
+    "error": "Error"
+  },
+  "collector": {
+    "label": "Global HA audit",
+    "name": "Name",
+    "scope": "Scope",
+    "scopeHa": "Home Assistant Action nodes",
+    "scopeOutputs": "All outputs (HA, MQTT, HTTP)",
+    "scopeFull": "All Node-RED flows",
+    "results": "Results",
+    "resultsAll": "All results",
+    "resultsErrors": "Errors and missing replies",
+    "timeout": "Timeout (s)",
+    "values": "Values",
+    "valuesHint": "Record the trigger value and the rule followed",
+    "enable": "Enable Action node audit",
+    "enableHint": "Prepares every Home Assistant Action node of this project. Deploy afterwards. Run it again after adding new Action nodes."
+  },
+  "notify": {
+    "prepared": "__n__ Action node(s) prepared.",
+    "conflicts": "__n__ conflict(s) on msg._haFlowAuditCall.",
+    "legacy": "__n__ old Action node(s) to upgrade in the HA palette.",
+    "deploy": "Deploy to apply."
+  }
+}

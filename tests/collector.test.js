@@ -115,7 +115,7 @@ test("bulk setup preserves user outputs, skips conflicts and is repeatable", () 
         actions: { add(name, cb) { command = cb; } },
         nodes: { registerType() {}, eachNode(cb) { nodes.forEach(cb); }, dirty() {} },
         view: { redraw() {} }, history: { push(edit) { history.push(edit); } },
-        events: { emit() {} }, notify() {}
+        events: { emit() {} }, notify() {}, _: key => key
     };
     const html = readFileSync(path.join(__dirname, "../palette/audit.html"), "utf8");
     for (const script of html.matchAll(/<script type="text\/javascript">([\s\S]*?)<\/script>/g)) {
@@ -165,4 +165,19 @@ test("values stay out of the records unless they are asked for", () => {
     finish(receive({ payload: "private" }, mqtt), undefined, mqtt);
     assert.deepEqual(records[0].trigger, { kind: "mqtt", label: "zigbee/button" });
     assert.doesNotMatch(JSON.stringify(records), /private/);
+});
+
+test("the editor texts exist in every language", () => {
+    const palette = path.join(__dirname, "../palette");
+    const read = file => readFileSync(path.join(palette, file), "utf8");
+    const keys = (value, prefix = "") => Object.entries(value).flatMap(([k, v]) => typeof v === "string" ? [prefix + k] : keys(v, prefix + k + "."));
+    const [english, french] = ["en-US", "fr"].map(lang => keys(JSON.parse(read(`locales/${lang}/audit.json`))));
+    assert.deepEqual(french, english);
+    const html = read("audit.html");
+    const used = [...html.matchAll(/data-i18n="([^"]+)"|this\._\(["']([^"']+)["']\)/g)].map(m => m[1] || m[2])
+        .concat([...html.matchAll(/\btext\("([^"]+)"/g)].map(m => "notify." + m[1]));
+    assert.deepEqual([...new Set(used)].sort(), [...english].sort());
+    const helps = text => [...text.matchAll(/data-help-name="([^"]+)"/g)].map(m => m[1]);
+    assert.deepEqual(helps(read("locales/fr/audit.html")), helps(html));
+    assert.doesNotMatch(html, /[éèêàçô]/);
 });

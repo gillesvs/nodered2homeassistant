@@ -1,0 +1,33 @@
+{
+  "audit": {
+    "label": "Audit HA",
+    "action": "Action HA",
+    "target": "Cible",
+    "observation": "Observation",
+    "requested": "Demande",
+    "returned": "Retour du nœud",
+    "error": "Erreur"
+  },
+  "collector": {
+    "label": "Audit HA global",
+    "name": "Nom",
+    "scope": "Périmètre",
+    "scopeHa": "Nœuds Action Home Assistant",
+    "scopeOutputs": "Toutes les sorties (HA, MQTT, HTTP)",
+    "scopeFull": "Tous les flux Node-RED",
+    "results": "Résultats",
+    "resultsAll": "Tous les résultats",
+    "resultsErrors": "Erreurs et absences de retour",
+    "timeout": "Délai (s)",
+    "values": "Valeurs",
+    "valuesHint": "Enregistrer la valeur du déclencheur et la règle suivie",
+    "enable": "Activer l’audit des nœuds Action",
+    "enableHint": "Prépare tous les nœuds Action Home Assistant de ce projet. Déployer ensuite. Relancer après l’ajout de nouveaux nœuds Action."
+  },
+  "notify": {
+    "prepared": "__n__ nœud(s) Action préparé(s).",
+    "conflicts": "__n__ conflit(s) sur msg._haFlowAuditCall.",
+    "legacy": "__n__ ancien(s) nœud(s) Action à mettre à niveau dans la palette HA.",
+    "deploy": "Déployer pour appliquer."
+  }
+}

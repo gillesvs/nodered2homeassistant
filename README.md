@@ -1,91 +1,103 @@
 # nodered2homeassistant
 
-Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les actions domotiques et les anomalies. La palette publie les résultats sur MQTT. L’intégration Home Assistant les conserve 7 jours par défaut et fournit une carte qui répond à « pourquoi cette lumière s’est allumée ? ».
+English | [Français](README.fr.md)
 
-![Carte Flux Node-RED](docs/card.png)
+Follow Node-RED routes, their MQTT outputs, home actions and problems from Home Assistant. The palette publishes the results over MQTT. The Home Assistant integration keeps them for 7 days by default and provides two cards that answer “why did this light turn on?”.
+
+![Node-RED flow card](docs/card.png)
 
 ## Installation
 
-1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
-2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **Node-RED Flow Audit** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
-3. Installer **node-red-contrib-home-assistant-flow-audit** dans le gestionnaire de palettes Node-RED. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
-4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des actions** pour récupérer le service et les cibles résolues des nœuds Action HA, puis déployer. Réutiliser ce bouton après un ajout ou un import d’actions. Les sorties existantes sont conservées et les conflits sont signalés.
-5. Ajouter les cartes **Journal d’audit Node-RED** et **Flux Node-RED** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
+1. Connect Node-RED and the MQTT integration of Home Assistant to the same broker. Allow Node-RED to publish to `nodered_audit/v1/records` and Home Assistant to read this topic.
+2. In HACS, add [this repository](https://github.com/gillesvs/nodered2homeassistant) as a custom repository of type **Integration**, download it and restart Home Assistant. Then add **nodered2homeassistant** in **Devices & services**. To install by hand, copy `custom_components/nodered2homeassistant` to the `custom_components` folder of your configuration.
+3. Install **nodered2homeassistant** from the Node-RED palette manager. Its nodes appear in the category of the same name. Add a single **Global HA audit** node wired to an **mqtt out** node with an empty topic.
+4. In the collector, choose the scope, the filter and the timeout. Click **Enable Action node audit** to capture the service and the resolved targets of Home Assistant Action nodes, then deploy. Use this button again after adding or importing Action nodes. Existing outputs are kept and conflicts are reported.
+5. Add the **nodered2homeassistant: audit journal** and **nodered2homeassistant: explain an entity** cards to a dashboard. The integration loads them itself: there is no resource to declare. For a dedicated page, paste [the audit view](dashboard/audit.yaml) into the raw configuration editor of an empty dashboard.
 
-Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
+To study causes, choose the scope **All outputs** and check **Values** in the collector.
 
-## Journal d’audit
+The cards and the palette are in French or English. The cards follow the language of Home Assistant, the palette that of the Node-RED editor.
 
-![Carte Journal d’audit Node-RED](docs/journal.png)
+## Audit journal
 
-`custom:nodered-audit-card` parcourt tout l’historique conservé, sans limite de nombre :
+![Node-RED audit journal card](docs/journal.png)
 
-- **Période** : 24 heures, 7 jours, 30 jours ou deux dates. Toucher une barre de l’histogramme zoome sur ce jour, puis sur ces heures.
-- **Filtres** : type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
-- **Séquence** : toucher un événement affiche son déroulé, de l’origine à la maison, avec l’heure de chaque étape. Les flèches passent d’une exécution à l’autre de la même séquence.
+`custom:nodered-audit-card` browses the whole history, whatever its size:
 
-Résultat « Changement confirmé » : Home Assistant attribue un changement d’état à l’appel. « Sans changement constaté » : l’action est revenue sans rien changer, souvent parce que l’entité était déjà dans l’état demandé.
+- **Period**: 24 hours, 7 days, 30 days or two dates. Tap a bar of the chart to zoom in on that day, then on those hours.
+- **Filters**: event type, origin (MQTT, HTTP, Home Assistant, inject), flow, result and free search. Each choice shows how many events match.
+- **Calendar**: the “Calendar” view replaces the chart with a grid of days and two-hour slots. Tap a slot to list its events. Red slots contain a problem.
+- **Sequence**: tap an event to see how it unfolded, from its origin to the home, with the time of each step. The arrows move between runs of the same sequence.
 
-Options : `title`, `hours` (24, 168 ou 720), `flow` (flux affiché à l’ouverture) et `node_red_url`.
+![Calendar view, in French and English](docs/calendar.png)
 
-Le journal ne contient que l’activité de Node-RED. Pour expliquer aussi les changements venus d’ailleurs, utiliser la carte suivante.
+“Confirmed change” means that Home Assistant attributes a state change to the call. “No change seen” means that the Action node returned without changing anything, often because the entity was already in the requested state.
 
-## Expliquer une entité
+Options: `title`, `hours` (24, 168 or 720), `view` (`bars` or `calendar`), `flow` (flow shown at first) and `node_red_url`.
 
-`custom:nodered-flow-card` part d’une entité.
+The journal only contains the activity of Node-RED. To explain changes that come from elsewhere too, use the next card.
 
+## Explain an entity
 
-La frise montre quand chaque entité était active et quand Node-RED a agi. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
+`custom:nodered-flow-card` starts from an entity.
 
-| Niveau | Signification |
+The timeline shows when each entity was active and when Node-RED acted. Tap a row to isolate the entity. Tap an event to see its route: trigger, branches taken, waits, action and resulting change. Each state change carries a level of confidence:
+
+| Level | Meaning |
 | --- | --- |
-| Certain | Home Assistant attribue le changement à l’appel Node-RED (même contexte) |
-| Probable | Une action visait l’entité au même moment, sans preuve. Cas des commandes MQTT directes |
-| Pas d’action Node-RED observée | La carte interroge le journal : automatisation, utilisateur ou origine inconnue |
+| Certain | Home Assistant attributes the change to the Node-RED call (same context) |
+| Likely | An action targeted the entity at the same moment, without proof. This is the case of direct MQTT commands |
+| No Node-RED action seen | The card asks the logbook: automation, user or unknown origin |
 
-Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audit des actions**, puis un déploiement.
+A certain link needs palette 0.4 or later, a new click on **Enable Action node audit**, then a deployment.
 
-| Option | Rôle |
+| Option | Purpose |
 | --- | --- |
-| `entity` | Entité affichée à l’ouverture. Vide : toutes |
-| `hours` | Période : 1, 6, 24 ou 168 |
-| `topics` | Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
-| `node_red_url` | Ajoute un lien vers le nœud dans l’éditeur |
-| `max_lanes` | Nombre de lignes de la frise (8) |
-| `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
+| `entity` | Entity shown at first. Empty: all |
+| `hours` | Period: 1, 6, 24 or 168 |
+| `topics` | Command topics by entity, to link direct MQTT commands. Example: `light.hallway: [zigbee2mqtt/hallway/set]` |
+| `node_red_url` | Adds a link to the node in the editor |
+| `max_lanes` | Number of timeline rows (8) |
+| `tolerance` | Gap accepted for a likely link, in seconds (5) |
 
-La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+## History
 
-### Mise à niveau depuis 0.4
+The options of the integration set how long records are kept, from 1 to 90 days. They are stored in `nodered2homeassistant.db`, next to your configuration, with a cap of 200,000 records. Home Assistant backups include this file: writes pause during the copy, then resume without loss. Removing the integration also deletes this history. Any user logged in to Home Assistant can read it.
 
-Mettre à jour l’intégration et redémarrer. La base est convertie au démarrage. Un retour à la 0.4 n’est ensuite plus possible sans supprimer `nodered2homeassistant.db`. La palette 0.5 est identique à la 0.4.
+## Upgrade
 
-### Mise à niveau depuis 0.3
+- **From 0.5**: the npm package becomes `nodered2homeassistant`. In the Node-RED user directory (`/data` with Docker), run the commands below, then restart Node-RED. Your flows do not change: the node types are the same. The palette manager cannot do this swap, because it refuses to remove nodes that are in use.
 
-Mettre à jour l’intégration et la palette, redémarrer, puis cliquer sur **Activer l’audit des actions** et déployer. Les 100 bilans existants sont importés. L’état de `sensor.node_red_audit` devient le nombre de bilans sur 24 heures et son attribut `records` se limite aux 20 derniers.
+  ```bash
+  npm uninstall node-red-contrib-home-assistant-flow-audit
+  npm install nodered2homeassistant
+  ```
 
-### Mise à niveau depuis 0.1 ou 0.2
+  In Home Assistant, the integration takes its new name by itself. History, settings, sensor and dashboards are kept. Reload the page if the “Calendar” view does not appear.
+- **From 0.4**: update the integration and restart. The database is converted at startup. You cannot go back to 0.4 afterwards without deleting `nodered2homeassistant.db`. Since 0.4, only the languages of the palette have changed.
+- **From 0.3**: update the integration and the palette, restart, then click **Enable Action node audit** and deploy. The 100 existing records are imported. The state of `sensor.node_red_audit` becomes the number of records over 24 hours, and its `records` attribute is limited to the last 20.
+- **From 0.1 or 0.2**: the Home Assistant domain becomes `nodered2homeassistant`. Back up your configuration, remove the old **Node-RED Flow Audit** entry of the `nodered_audit` domain, install the new integration and add it from **Devices & services**. After a manual installation, also delete the old `custom_components/nodered_audit` folder. Existing records are imported. The MQTT topic and the manual audit node stay compatible.
 
-Le domaine Home Assistant devient `nodered2homeassistant`. Sauvegarder la configuration, retirer l’ancienne entrée **Node-RED Flow Audit** du domaine `nodered_audit`, installer la nouvelle intégration et l’ajouter depuis **Appareils et services**. Lors d’une installation manuelle, retirer aussi l’ancien dossier `custom_components/nodered_audit`. Le nouveau capteur recharge le même fichier `.storage/nodered_audit.records`. Vérifier l’identifiant d’entité dans le tableau de bord. Le topic MQTT et le nœud d’audit manuel restent compatibles.
+## Choose how much to audit
 
-## Choisir le volume d’audit
-
-| Périmètre | Tous les résultats | Erreurs et absences de retour |
+| Scope | All results | Errors and missing replies |
 | --- | --- | --- |
-| Actions Home Assistant (défaut) | Un bilan par appel Action | Erreur signalée ou délai dépassé sur Action |
-| Toutes les sorties | Un bilan par action HA, publication MQTT ou requête HTTP | Erreur ou délai dépassé sur ces sorties |
-| Tous les flux Node-RED | Bilan des branches terminées, sorties MQTT et actions HA | Erreurs signalées et traitements sans fin observable avant le délai |
+| Home Assistant Action nodes (default) | One record per Action node call | Reported error or timeout on an Action node |
+| All outputs | One record per Action node call, MQTT publication or HTTP request | Error or timeout on these outputs |
+| All Node-RED flows | Finished branches, MQTT outputs and Action nodes | Reported errors and processing without a visible end before the timeout |
 
-Un parcours commence au premier émetteur observable. Chaque bilan contient le chemin parcouru et le type de sortie. Pour MQTT, il contient le topic d’origine si l’entrée est MQTT et le topic de publication si la sortie est MQTT. Le consommateur réel du message MQTT peut être Home Assistant, un autre service ou aucun abonné. Les données de service ne sont jamais publiées. Le corps du message ne l’est pas non plus, sauf si **Valeurs** est coché : un résumé de 6 champs simples au plus est alors conservé, sans ceux dont le nom évoque un code, une clé ou un mot de passe. Le topic d’audit est réservé au transport des résultats. Les changements de `sensor.node_red_audit` sont ignorés pour éviter une boucle. Si le capteur est renommé, l’exclure des déclencheurs.
+A route starts at the first sender that can be observed. Each record holds the path and the type of output. For MQTT, it holds the source topic when the input is MQTT, and the target topic when the output is MQTT. The real consumer of an MQTT message may be Home Assistant, another service or nobody.
 
-La palette observe la livraison sur les fils et les fins de traitement signalées par les nœuds. En mode complet, une étape intermédiaire qui transmet le message laisse la branche suivante produire son bilan. Un filtre qui termine le traitement sans transmettre peut aussi produire un bilan. Un nœud qui recrée le message, comme une Function avec `return {payload: …}`, garde sa trace. L’étape est alors marquée « suivi reconstitué ». Un nœud qui regroupe plusieurs messages peut rattacher le résultat au dernier reçu. Un événement source qui ne livre aucun message reste inobservable.
+Service data is never published. Neither is the message body, unless **Values** is checked: a summary of at most 6 simple fields is then kept, without those whose name suggests a code, a key or a password. The audit topic is reserved for carrying results. Changes of `sensor.node_red_audit` are ignored to avoid a loop. If you rename this sensor, exclude it from your triggers.
 
-Le délai est réglable de 1 seconde à 24 heures (30 secondes par défaut). « Sans retour » signifie que le runtime n’a observé ni transmission intermédiaire ni fin dans le délai. Certains nœuds attendent longtemps ou ne signalent jamais leur fin. Choisir le délai en conséquence. Un retour tardif corrige la ligne de la même tentative, même en mode anomalies. Un retour de nœud ne prouve pas l’état physique d’un appareil.
+The palette observes deliveries on wires and the completions that nodes report. In full mode, an intermediate step that passes the message on lets the next branch produce its record. A filter that ends the processing without passing anything on can also produce one. A node that builds a new message, such as a Function with `return {payload: …}`, keeps its trace: the step is then marked “trace rebuilt”. A node that groups several messages may attach the result to the last one received. A source event that delivers no message cannot be observed.
 
-Le périmètre HA évite la construction des parcours sans chemin câblé vers une Action HA ou un audit manuel. Quand la configuration contient des liaisons dynamiques, des sous-flows ou des gestionnaires Catch/Complete, il conserve le suivi des fils pour garder les origines inter-onglets. Seuls les appels HA produisent alors automatiquement un bilan. Le mode complet observe les fils de tous les onglets actifs.
+The timeout goes from 1 second to 24 hours (30 seconds by default). “No reply” means that the runtime saw neither an intermediate delivery nor an end in time. Some nodes wait for a long time or never report their end: choose the timeout accordingly. A late reply corrects the same attempt, even in problems-only mode. The reply of a node does not prove the physical state of a device.
 
-Chaque parcours est limité à son origine et ses 63 dernières étapes. Le détail des bilans du capteur est exclu de Recorder. Le nœud manuel **Audit HA** reste disponible pour ajouter des observations explicites, indépendantes du filtre global.
+The Home Assistant scope does not build routes that have no wired path to an Action node or a manual audit. When the configuration contains dynamic links, subflows or Catch/Complete nodes, it keeps following the wires to preserve origins across tabs. Only HA calls then produce a record automatically. Full mode observes the wires of all active tabs.
 
-## Compatibilité
+Each route is limited to its origin and its last 63 steps. The details of the sensor are excluded from Recorder. The manual **HA audit** node remains available to add explicit observations, whatever the global filter.
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.5 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+## Compatibility
+
+Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.6 was tested with Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 and Home Assistant 2026.10.4. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
