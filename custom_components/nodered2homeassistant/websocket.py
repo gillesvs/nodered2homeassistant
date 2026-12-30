@@ -25,12 +25,13 @@ def _compact(row):
 
 @callback
 def async_register(hass):
-    for command in (ws_records, ws_summary, ws_record, ws_subscribe):
+    for command in (ws_records, ws_entities, ws_summary, ws_record, ws_subscribe):
         websocket_api.async_register_command(hass, command)
 
 
 FILTERS = {
     vol.Optional("entity"): str,
+    vol.Optional("domain"): vol.Match(r"^[a-z0-9_]+$"),
     vol.Optional("topics"): vol.All([str], vol.Length(max=50)),
     vol.Optional("stages"): [vol.In(STAGES)],
     vol.Optional("category"): str,
@@ -70,6 +71,23 @@ async def ws_records(hass, connection, msg):
         dt_util.as_utc(start).timestamp(), dt_util.as_utc(end).timestamp(), _filters(msg), msg["limit"]
     )
     connection.send_result(msg["id"], {"records": [_compact(row) for row in rows], "truncated": truncated})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/entities", vol.Required("start"): str,
+})
+@websocket_api.async_response
+async def ws_entities(hass, connection, msg):
+    """List what can be explained in this period, for the filters of the card."""
+    if (start := dt_util.parse_datetime(msg["start"])) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Invalid date")
+        return
+    if (hub := async_get_hub(hass)) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
+        return
+    connection.send_result(
+        msg["id"], await hub.async_entities(dt_util.as_utc(start).timestamp(), dt_util.utcnow().timestamp())
+    )
 
 
 @websocket_api.websocket_command({

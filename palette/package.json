@@ -1,6 +1,6 @@
 {
   "name": "@gillevs/nodered2homeassistant",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Trace Node-RED message routes and explain them in Home Assistant",
   "repository": {
     "type": "git",

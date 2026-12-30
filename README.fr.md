@@ -4,7 +4,7 @@
 
 Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Home Assistant, ou un mélange des deux. La palette publie les résultats de Node-RED sur MQTT. L’intégration lit elle-même les automatisations et les scripts. Elle conserve le tout 7 jours par défaut et fournit deux cartes qui répondent à « pourquoi cette lumière s’est allumée ? ».
 
-![Carte Flux Node-RED](docs/card.png)
+![Carte Flux Node-RED](docs/card.fr.png)
 
 ## Installation
 
@@ -24,7 +24,7 @@ Les cartes et la palette existent en français et en anglais. Les cartes suivent
 
 ## Journal d’audit
 
-![Carte Journal d’audit Node-RED](docs/journal.png)
+![Carte Journal d’audit Node-RED](docs/journal.fr.png)
 
 `custom:nodered-audit-card` parcourt tout l’historique conservé, sans limite de nombre :
 
@@ -33,7 +33,7 @@ Les cartes et la palette existent en français et en anglais. Les cartes suivent
 - **Calendrier** : la vue « Calendrier » remplace l’histogramme par une grille de jours et de tranches de deux heures. Toucher une case liste ses événements. Les cases rouges contiennent une anomalie.
 - **Séquence** : toucher un événement affiche son déroulé, de l’origine à la maison, avec l’heure de chaque étape. Les flèches passent d’une exécution à l’autre de la même séquence.
 
-![Vue calendrier, en français et en anglais](docs/calendar.png)
+![Vue calendrier](docs/calendar.fr.png)
 
 Résultat « Changement confirmé » : Home Assistant attribue un changement d’état à l’appel. « Sans changement constaté » : le nœud Action a répondu sans rien changer, souvent parce que l’entité était déjà dans l’état demandé.
 
@@ -43,7 +43,10 @@ Le journal contient l’activité de Node-RED, des automatisations et des script
 
 ## Expliquer une entité
 
-`custom:nodered-flow-card` part d’une entité.
+`custom:nodered-flow-card` part d’une entité. Deux filtres aident à la trouver :
+
+- **Famille** : lumières, interrupteurs, volets, alarme, etc. Seules les familles ayant agi sur la période sont proposées. Ce filtre réduit aussi la frise et la liste.
+- **Entité ou topic** : saisir une partie du nom ou de l’identifiant, sans accents et dans n’importe quel ordre. Les entités les plus actives viennent en premier. Celles sans aucune action apparaissent aussi dès la saisie.
 
 La frise montre quand chaque entité était active et quand une action a eu lieu. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
 
@@ -57,6 +60,7 @@ Pour Node-RED, le lien certain demande la palette 0.4 et un nouveau clic sur **A
 
 | Option | Rôle |
 | --- | --- |
+| `family` | Famille affichée à l’ouverture, sous forme de domaine : `light`, `cover`… Vide : toutes |
 | `entity` | Entité affichée à l’ouverture. Vide : toutes |
 | `hours` | Période : 1, 6, 24 ou 168 |
 | `topics` | Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
@@ -88,6 +92,10 @@ L’option **Suivre les automatisations et scripts Home Assistant** permet de d�
 ## Historique
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+
+### Mise à niveau depuis 0.7
+
+Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé.
 
 ### Mise à niveau depuis 0.6
 
@@ -136,7 +144,7 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.7 testée avec Home Assistant 2026.10.4, et version 0.6 avec Node-RED 5.0.12 et `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.8 testée avec Home Assistant 2026.10.4, et version 0.6 avec Node-RED 5.0.12 et `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
 
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>

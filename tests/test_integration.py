@@ -285,6 +285,26 @@ async def test_journal_filters_and_counts(hass, entry, hass_ws_client):
     assert result["facets"]["flow"] == {"Sécurité": 2}
 
 
+async def test_families_and_entities(hass, entry, hass_ws_client):
+    proven = Context(user_id="node-red")
+    hass.states.async_set("switch.pompe", "on", context=proven)
+    await send(
+        hass, row(context=proven.id), row(entity="lightning.x", action="lightning.go"),
+        row(action="", entity="", outputType="mqtt out", outputTopic="z2m/salon/set"),
+        row(observed=(dt_util.utcnow() - timedelta(days=3)).isoformat(), entity="light.vieux"),
+    )
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/entities", "start": (dt_util.utcnow() - timedelta(days=1)).isoformat()})
+    assert (await client.receive_json())["result"] == {
+        "entities": {"light.salon": 1, "switch.pompe": 1, "lightning.x": 1}, "topics": {"z2m/salon/set": 1},
+    }
+    assert len((await query(client, domain="light"))["records"]) == 2
+    assert len((await query(client, domain="switch"))["records"]) == 1
+    assert len((await query(client, domain="switch", topics=["z2m/salon/set"]))["records"]) == 2
+    await client.send_json_auto_id({"type": f"{DOMAIN}/records", "start": "2026-01-01", "domain": "*"})
+    assert not (await client.receive_json())["success"]
+
+
 async def test_runs_of_one_sequence(hass, entry, hass_ws_client):
     await send(hass, flow_row(), flow_row(), flow_row(kind="ha"))
     client = await hass_ws_client(hass)

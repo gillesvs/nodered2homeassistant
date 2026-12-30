@@ -95,6 +95,17 @@ test("a chain keeps the change that leads to the next run", () => {
     assert.deepEqual(card.chainOf({ record: "3" }), [{ record: "3" }]);
 });
 
+test("the search ignores accents, case and word order", () => {
+    const choices = [{ id: "light.entree", name: "Lampe entrée", count: 1 }, { id: "light.salon", name: "Salon", count: 9 }, { id: "switch.entree_ext", name: "Prise extérieure", count: 3 }];
+    const ids = typed => card.matching(choices, typed).map(c => c.id);
+    assert.deepEqual(ids("ENTREE"), ["switch.entree_ext", "light.entree"]);
+    assert.deepEqual(ids("entrée lam"), ["light.entree"]);
+    assert.deepEqual(ids(""), ["light.salon", "switch.entree_ext", "light.entree"]);
+    assert.equal(card.familyOf("light.a"), "light");
+    assert.equal(card.familyOf("z2m/a/set"), "mqtt");
+    assert.deepEqual(card.lanes([record(T, { effects: [{ entity: "switch.b" }] })], 5, "switch").map(l => l.id), ["switch.b"]);
+});
+
 test("every French text has an English version", () => {
     const source = require("node:fs").readFileSync(path.join(__dirname, "../custom_components/nodered2homeassistant/frontend/nodered-flow-card.js"), "utf8");
     const code = source.slice(source.indexOf("/* Pure logic")).replace(/^\s*(\/\/|\/?\*).*$/gm, "");

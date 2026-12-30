@@ -295,6 +295,9 @@ class AuditHub:
     async def async_search(self, *args):
         return await self.hass.async_add_executor_job(self.db.search, *args)
 
+    async def async_entities(self, *args):
+        return await self.hass.async_add_executor_job(self.db.entities, *args)
+
     async def async_summary(self, *args):
         return await self.hass.async_add_executor_job(self.db.summary, *args)
 
