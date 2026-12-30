@@ -59,3 +59,22 @@ test("lanes group entities and topics by activity", () => {
     const found = card.lanes([record(T), record(T + 1), record(T, { entities: [], outputTopic: "x/set" })], 5);
     assert.deepEqual(found.map(l => [l.kind, l.id, l.records.length]), [["entity", "light.a", 2], ["topic", "x/set", 1]]);
 });
+
+test("chart bars follow the local calendar", () => {
+    const end = new Date(2026, 9, 28, 16).getTime() / 1000; // Across the end of summer time in Europe.
+    const week = card.chartEdges(end - 7 * 86400, end);
+    assert.equal(week.step, 86400);
+    assert.ok(week.edges.slice(1, -1).every(at => new Date(at * 1000).getHours() === 0));
+    const day = card.chartEdges(end - 86400, end);
+    assert.equal(day.step, 7200);
+    for (const { edges } of [week, day, card.chartEdges(end - 600, end), card.chartEdges(end - 90 * 86400, end)]) {
+        assert.ok(edges.length >= 3 && edges.length <= 15, String(edges.length));
+        assert.deepEqual(edges, [...new Set(edges)].sort((a, b) => a - b));
+    }
+});
+
+test("a sequence goes from its origin to the home", () => {
+    const path = [{ type: "mqtt in" }, { type: "link in", at: 5 }, { type: "delay", at: 10 }, { type: "api-call-service", at: 60010 }];
+    const steps = card.sequenceSteps({ started: iso(T), action: "light.turn_on", path });
+    assert.deepEqual(steps.map(s => [s.column, Math.round(s.time - T)]), [[1, 0], [2, 0], [3, 60]]);
+});

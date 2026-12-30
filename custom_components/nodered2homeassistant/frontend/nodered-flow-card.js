@@ -1,4 +1,6 @@
-// Node-RED flow card: what happened, and which Node-RED route caused it.
+// Two cards on the same audit history:
+// - nodered-flow-card explains the changes of an entity,
+// - nodered-audit-card filters the whole history and replays each Node-RED sequence.
 
 const DOMAIN = "nodered2homeassistant";
 const PERIODS = [[1, "1 h"], [6, "6 h"], [24, "24 h"], [168, "7 j"]];
@@ -118,6 +120,35 @@ export function visibleSteps(path) {
         });
 }
 
+const STEPS = [300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 259200, 604800, 1209600];
+
+/** Edges of about twelve bars, aligned on the local clock so that each bar has a readable name. */
+export function chartEdges(start, end) {
+    const step = STEPS.find(value => (end - start) / value <= 12.5) || Math.ceil((end - start) / 12 / 86400) * 86400;
+    const at = new Date(start * 1000);
+    at.setHours(0, 0, 0, 0);
+    const edges = [start];
+    for (let i = 0; i < 5000; i++) {
+        // Days can last 23 or 25 hours: let the calendar count them.
+        if (step >= 86400) at.setDate(at.getDate() + step / 86400);
+        else at.setTime(at.getTime() + step * 1000);
+        const value = at.getTime() / 1000;
+        if (value >= end) break;
+        if (value > start) edges.push(value);
+    }
+    return { step, edges: [...edges, end] };
+}
+
+/** Steps of a run in three columns: origin, Node-RED, home. With the time of each one. */
+export function sequenceSteps(record) {
+    const started = seconds(record.started);
+    const steps = visibleSteps(record.path);
+    return steps.map((step, i) => ({
+        ...step, time: started + (step.at ?? 0) / 1000,
+        column: i === 0 ? 1 : i === steps.length - 1 && (record.action || record.outputType) ? 3 : 2,
+    }));
+}
+
 /* Rendering. Audit data comes from MQTT: it is only ever written as text, never as HTML. */
 
 function h(tag, props = {}, ...children) {
@@ -174,7 +205,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary-co
 .why { margin: 16px -16px 0; padding: 16px; background: var(--secondary-background-color); }
 .why header { display: flex; justify-content: space-between; gap: 12px; }
 .close { flex: none; width: 40px; height: 40px; margin: -8px -8px 0 0; text-align: center; font-size: 22px; line-height: 40px; }
-.why .note:not(.problem), .why .aside { color: var(--primary-text-color); }
+.why .note:not(.problem), .run .note:not(.problem), .why .aside { color: var(--primary-text-color); }
 .route { margin: 16px 0 0; padding: 0; list-style: none; }
 .route li { position: relative; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 0 12px; align-items: center; padding-bottom: 18px; }
 .route li:last-child { padding-bottom: 0; }
@@ -204,7 +235,33 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary-co
 .tag.timeout { color: var(--warning-color); }
 .load { min-height: 44px; color: var(--primary-color); font-size: 14px; }
 ha-card { container-type: inline-size; }
+
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.fields label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
+.fields select, .fields input { flex: none; width: 100%; min-width: 0; min-height: 44px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 8px; }
+.fields .set { border-color: var(--primary-color); border-width: 2px; }
+.fields .wide { grid-column: 1 / -1; }
+.chart { display: flex; gap: 3px; margin-top: 16px; }
+.chart button { flex: 1 1 0; min-width: 0; }
+.chart .plot { display: flex; flex-direction: column; justify-content: flex-end; height: 72px; border-bottom: 1px solid var(--secondary-text-color); }
+.chart .plot i { display: block; background: var(--primary-color); }
+.chart .plot i.bad { background: var(--error-color); }
+.chart .tick { display: block; height: 18px; font-size: 12px; line-height: 18px; text-align: center; white-space: nowrap; color: var(--secondary-text-color); }
+.bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; min-height: 44px; font-size: 14px; }
+.bar button { min-height: 44px; color: var(--primary-color); }
+.day { margin: 12px 0 0; font-size: 14px; font-weight: 500; }
+.run { margin: 0 0 12px; padding: 12px; background: var(--secondary-background-color); border-radius: 8px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; text-align: center; font-size: 14px; line-height: 20px; }
+.pager button { flex: none; width: 44px; height: 44px; border: 1px solid var(--divider-color); border-radius: 8px; background: var(--card-background-color); text-align: center; font-size: 20px; }
+.pager button:disabled { opacity: .4; cursor: default; }
+.pager small { display: block; font-size: 13px; }
+.lanes3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lanes3.head { font-size: 13px; font-weight: 500; }
+.lanes3.step { padding: 8px 0; border-top: 1px dashed var(--secondary-text-color); margin-top: 8px; padding-bottom: 0; }
+.lanes3 .node { padding: 6px 8px; font-size: 13px; line-height: 18px; }
+.lanes3 .info { padding-top: 4px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 @container (min-width: 620px) {
+    .fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: center; }
     .lane .name { display: block; }
     .lane .name span { display: block; }
@@ -582,15 +639,288 @@ class NodeRedFlowCard extends HTMLElement {
     }
 }
 
+const CATEGORIES = {
+    light: "Lumières", switch: "Interrupteurs et prises", alarm_control_panel: "Alarme", cover: "Volets et portails",
+    climate: "Chauffage et climatisation", water_heater: "Eau chaude", lock: "Serrures", fan: "Ventilation", valve: "Vannes",
+    media_player: "Multimédia", vacuum: "Aspirateur", camera: "Caméras", siren: "Sirène", notify: "Notifications",
+    scene: "Scènes", script: "Scripts", automation: "Automatisations", input_boolean: "Entrées virtuelles",
+    mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Actions HA non identifiées", other: "Autres traitements",
+};
+const KINDS = { mqtt: "MQTT", http: "HTTP", ha: "Home Assistant", inject: "Minuterie ou inject", other: "Autre" };
+const RESULTS = { problem: "Anomalies", confirmed: "Changement confirmé", unconfirmed: "Sans changement constaté" };
+const NO_FILTER = { category: "", kind: "", flow: "", result: "", search: "" };
+
+class NodeRedAuditCard extends NodeRedFlowCard {
+    static getConfigForm() {
+        return {
+            schema: [
+                { name: "title", selector: { text: {} } },
+                { name: "hours", selector: { select: { mode: "dropdown", options: [["24", "24 h"], ["168", "7 jours"], ["720", "30 jours"]].map(([value, label]) => ({ value, label })) } } },
+                { name: "flow", selector: { text: {} } },
+                { name: "node_red_url", selector: { text: { type: "url" } } },
+            ],
+            computeLabel: field => ({ title: "Titre", hours: "Période affichée", flow: "Flux affiché à l’ouverture", node_red_url: "Adresse de Node-RED" })[field.name],
+            computeHelper: field => ({ flow: "Nom de l’onglet Node-RED. Vide : tous.", node_red_url: "Ajoute un lien vers le nœud dans l’éditeur." })[field.name],
+        };
+    }
+
+    static getStubConfig() { return { hours: 168 }; }
+    getCardSize() { return 12; }
+
+    setConfig(config) {
+        this._config = { ...config };
+        this._hours = Number(config.hours) || 168;
+        this._filters = { ...NO_FILTER, flow: config.flow || "" };
+        this._zoom = [];
+        this._dates = undefined;
+        this._open = undefined;
+        this._shown = BATCH;
+        if (this._hass && this.isConnected) this._load();
+    }
+
+    /** Change the selection, then read it again from the start. */
+    _set(change) {
+        Object.assign(this, { _open: undefined, _shown: BATCH }, change);
+        this._load();
+    }
+
+    _range() {
+        if (this._zoom.length) return this._zoom.at(-1);
+        if (this._dates?.from && this._dates?.to) {
+            const day = (value, next) => { const [y, m, d] = value.split("-").map(Number); return new Date(y, m - 1, d + next).getTime() / 1000; };
+            const [from, to] = [this._dates.from, this._dates.to].sort();
+            return [day(from, 0), day(to, 1)];
+        }
+        const end = Date.now() / 1000;
+        if (this._hours <= 24) return [end - this._hours * 3600, end];
+        // Whole days, today included, so that the bars can be compared.
+        const day = new Date();
+        day.setHours(0, 0, 0, 0);
+        day.setDate(day.getDate() - this._hours / 24 + 1);
+        return [day.getTime() / 1000, end];
+    }
+
+    _query() {
+        const query = Object.fromEntries(Object.entries(this._filters).filter(([, value]) => value));
+        const text = query.search?.trim().toLowerCase();
+        delete query.search;
+        if (text) {
+            query.search = this._filters.search.trim().slice(0, 100);
+            // Names given in Home Assistant are unknown to Node-RED: translate them.
+            query.search_entities = Object.values(this._hass.states)
+                .filter(state => state.attributes.friendly_name?.toLowerCase().includes(text)).slice(0, 100).map(state => state.entity_id);
+        }
+        return query;
+    }
+
+    async _load() {
+        const request = (this._request = {});
+        const [start, end] = this._range();
+        const { step, edges } = chartEdges(start, end);
+        const query = this._query();
+        const iso = at => new Date(at * 1000).toISOString();
+        try {
+            const [summary, list] = await Promise.all([
+                this._hass.callWS({ type: `${DOMAIN}/summary`, edges, ...query }),
+                this._hass.callWS({ type: `${DOMAIN}/records`, start: iso(start), end: iso(end), limit: Math.min(2000, this._shown), ...query }),
+            ]);
+            if (this._request !== request) return;
+            this._data = { start, end, step, edges, ...summary, records: list.records, truncated: list.truncated };
+            this._error = undefined;
+        } catch (error) {
+            if (this._request !== request) return;
+            this._error = error?.code === "unknown_command" || error?.code === "not_found"
+                ? "L’intégration Node-RED Flow Audit n’est pas chargée. Vérifiez-la dans Appareils et services."
+                : `Lecture de l’historique impossible : ${error?.message || error}`;
+        }
+        this._render();
+    }
+
+    /* Selection */
+
+    _header() {
+        const facets = this._data?.facets || {};
+        const field = (key, label, all, names) => {
+            const counts = facets[key] || {};
+            const value = this._filters[key];
+            const options = [...new Set([...Object.keys(names || {}).filter(k => k in counts || key === "result"), ...Object.keys(counts), value])]
+                .filter(Boolean).map(k => [k, names?.[k] || k]).sort((a, b) => key === "result" ? 0 : a[1].localeCompare(b[1]));
+            return h("label", {}, label, h("select", { "data-key": key, class: value ? "set" : "", onchange: e => this._set({ _filters: { ...this._filters, [key]: e.target.value } }) },
+                h("option", { value: "" }, all),
+                options.map(([k, name]) => h("option", { value: k, selected: k === value }, key === "result" ? name : `${name} (${counts[k] || 0})`))));
+        };
+        // Kept between renders, so that typing is never interrupted.
+        this._input ??= h("input", { type: "search", "data-key": "search", placeholder: "Entité, nœud, topic…", oninput: () => {
+            clearTimeout(this._typing);
+            this._typing = setTimeout(() => this._set({ _filters: { ...this._filters, search: this._input.value } }), 400);
+        } });
+        const date = (key, label) => h("label", {}, label, h("input", { type: "date", "data-key": key, value: this._dates[key],
+            onchange: e => { this._dates = { ...this._dates, [key]: e.target.value }; if (this._dates.from && this._dates.to) this._set({ _zoom: [] }); } }));
+        return h("div", {},
+            h("div", { class: "top" },
+                h("h2", {}, this._config.title || "Journal d’audit Node-RED"),
+                h("div", { class: "periods", role: "group", "aria-label": "Période" },
+                    [[24, "24 h"], [168, "7 j"], [720, "30 j"]].map(([hours, label]) => h("button", { "data-key": `p${hours}`,
+                        "aria-pressed": String(!this._dates && hours === this._hours), onclick: () => this._set({ _hours: hours, _dates: undefined, _zoom: [] }) }, label)),
+                    h("button", { "data-key": "dates", "aria-pressed": String(!!this._dates), onclick: () => { this._dates ??= { from: "", to: "" }; this._render(); } }, "Dates"))),
+            h("div", { class: "fields" },
+                this._dates && [date("from", "Du"), date("to", "Au")],
+                field("category", "Type d’événement", "Tous", CATEGORIES), field("kind", "Origine", "Toutes", KINDS),
+                field("flow", "Flux Node-RED", "Tous"), field("result", "Résultat", "Tous", RESULTS),
+                h("label", { class: "wide" }, "Rechercher", this._input)));
+    }
+
+    _body() {
+        if (this._error) return h("p", { class: "note problem", role: "alert" }, this._error);
+        if (!this._data) return h("p", { class: "note" }, "Lecture de l’historique…");
+        const { records, total, oldest, start } = this._data;
+        const count = total.reduce((a, b) => a + b, 0);
+        const filtered = Object.values(this._filters).some(Boolean);
+        const back = this._zoom.length > 0;
+        return h("div", {}, this._chart(),
+            h("div", { class: "bar", role: "status" }, h("span", {}, `${count.toLocaleString("fr")} événement${count > 1 ? "s" : ""}${back ? `, ${this._span()}` : ""}`),
+                h("span", {},
+                    back && h("button", { "data-key": "back", onclick: () => this._set({ _zoom: this._zoom.slice(0, -1) }) }, "Élargir la période"), back && filtered && " · ",
+                    filtered && h("button", { "data-key": "reset", onclick: () => { clearTimeout(this._typing); this._input.value = ""; this._set({ _filters: { ...NO_FILTER } }); } }, "Retirer les filtres"))),
+            oldest && oldest > start + 86400 && h("p", { class: "note" }, `L’historique commence le ${this._date(oldest)}. La durée de conservation se règle dans les options de l’intégration.`),
+            records.length ? this._journal() : h("p", { class: "note" }, filtered || back ? "Aucun événement ne correspond. Élargissez la période ou retirez un filtre."
+                : "Aucun bilan sur cette période. Vérifiez que le nœud Audit HA global est relié à un nœud mqtt out et déployé."));
+    }
+
+    _format(at, options) { return new Date(at * 1000).toLocaleString(this._hass.locale?.language || "fr", { hour12: false, ...options }); }
+    _date(at) { return this._format(at, { weekday: "long", day: "numeric", month: "long" }); }
+    _clock(at, precise) { return this._format(at, { hour: "2-digit", minute: "2-digit", ...(precise ? { second: "2-digit" } : {}) }); }
+    _span() {
+        const [from, to] = this._range();
+        return to - from >= 80000 ? this._date(from) : `${this._format(from, { weekday: "short", day: "numeric" })} de ${this._clock(from)} à ${this._clock(to)}`;
+    }
+
+    _chart() {
+        const { edges, step, total, problems } = this._data;
+        const max = Math.max(1, ...total);
+        const every = Math.ceil(total.length / 7);
+        return h("div", { class: "chart", role: "group", "aria-label": "Nombre d’événements dans le temps" }, total.map((count, i) => {
+            const [from, to] = [edges[i], edges[i + 1]];
+            const name = step >= 86400 ? this._format(from, step === 86400 && total.length < 9 ? { weekday: "short" } : { day: "numeric", month: "numeric" }) : this._clock(from);
+            const size = value => ({ height: `${value ? Math.max(3, value / max * 70) : 0}px` });
+            return h("button", { "data-key": `b${from}`, disabled: !count || to - from <= 300, onclick: () => this._set({ _zoom: [...this._zoom, [from, to]] }),
+                "aria-label": `${step >= 86400 ? this._date(from) : this._clock(from)}, ${count} événements dont ${problems[i]} anomalies` },
+                h("span", { class: "plot" }, h("i", { class: "bad", style: size(problems[i]) }), h("i", { style: size(count - problems[i]) })),
+                h("span", { class: "tick" }, i % every ? "" : name));
+        }));
+    }
+
+    _journal() {
+        const { records, truncated } = this._data;
+        const parts = [];
+        let day;
+        for (const record of records) {
+            const at = seconds(record.observed);
+            const name = this._date(at);
+            if (name !== day) parts.push(h("h3", { class: "day" }, name));
+            day = name;
+            const open = this._open?.key === record.record;
+            const tag = ["error", "timeout"].includes(record.stage) ? STAGES[record.stage] : record.effects?.length ? "Confirmé" : "";
+            parts.push(h("div", {},
+                h("button", { class: "row", "data-key": record.record, "aria-expanded": String(open), onclick: () => this._toggle(record) },
+                    h("time", {}, this._clock(at)),
+                    h("span", {}, h("div", { class: "what" }, this._action(record)), h("div", { class: "cause" }, `Déclenché par ${this._trigger(record)}`)),
+                    h("span", { class: `tag ${record.stage}` }, tag)),
+                open && this._run()));
+        }
+        return h("div", {}, parts, truncated && (this._shown < 2000
+            ? h("button", { class: "load", "data-key": "load", onclick: () => { this._shown += BATCH; this._load(); } }, "Afficher plus d’événements")
+            : h("p", { class: "note" }, "Seuls les 2 000 plus récents sont listés. Touchez une barre ou ajoutez un filtre pour voir les autres.")));
+    }
+
+    /* One sequence, run by run */
+
+    _toggle(record) {
+        if (this._open?.key === record.record) { this._open = undefined; this._render(); return; }
+        const open = this._open = { key: record.record, runs: [{ record: record.record }], index: 0 };
+        this._show(0);
+        // All the runs still in the history, whatever the filters.
+        this._hass.callWS({ type: `${DOMAIN}/records`, start: new Date(0).toISOString(), sequence: record.sequence, limit: 1000 }).then(({ records, truncated }) => {
+            if (this._open !== open) return;
+            const index = records.findIndex(run => run.record === open.runs[open.index].record);
+            if (index >= 0) Object.assign(open, { runs: records, index, more: truncated });
+            this._render();
+        }).catch(() => {});
+    }
+
+    _show(index) {
+        const open = this._open;
+        open.index = index;
+        const id = open.runs[index].record;
+        const done = change => { if (this._open === open && open.runs[open.index].record === id) { Object.assign(open, change); this._render(); } };
+        open.detail = open.problem = undefined;
+        this._hass.callWS({ type: `${DOMAIN}/record`, record: id }).then(detail => done({ detail }), () => done({ problem: true }));
+        this._render();
+    }
+
+    _run() {
+        const { detail, problem, runs, index, more } = this._open;
+        if (problem) return h("div", { class: "run" }, h("p", { class: "note problem" }, "Ce bilan n’est plus dans l’historique."));
+        const button = (to, label, sign) => h("button", { "data-key": label, "aria-label": label, disabled: !runs[to], onclick: () => this._show(to) }, sign);
+        const at = detail && seconds(detail.started);
+        return h("div", { class: "run", "aria-live": "polite" },
+            h("div", { class: "pager" }, button(index + 1, "Exécution précédente", "‹"),
+                h("span", {}, at ? `${this._format(at, { weekday: "short", day: "numeric", month: "short" })}, ${this._clock(at, true)}` : "Lecture…",
+                    h("small", {}, runs.length > 1 ? `Exécution ${runs.length - index} sur ${runs.length}${more ? " (les plus récentes)" : ""}` : "Seule exécution connue")),
+                button(index - 1, "Exécution suivante", "›")),
+            detail && this._sequence(detail));
+    }
+
+    _sequence(record) {
+        const colour = type => (NODE_COLOURS.find(([test]) => test.test(type)) || [0, "#dddddd"])[1];
+        const row = (column, style, label, time, notes, cls = "") => h("div", { class: "lanes3 step" }, h("div", { style: { "grid-column": column } },
+            h("div", { class: `node ${cls}`, style }, label), h("div", { class: "info" }, h("div", {}, time), notes.filter(Boolean).map(note => h("div", {}, note)))));
+        const steps = sequenceSteps(record).map((step, i, all) => {
+            const label = i === all.length - 1 && step.column === 3 ? this._action(record) : step.name;
+            return row(step.column, { background: colour(step.type) }, label, this._clock(step.time, true), [
+                step.wait >= 1 && `${duration(step.wait)} plus tard`,
+                i === 0 && this._trigger(record) !== step.name && this._trigger(record),
+                label !== step.name && step.name !== step.type && step.name,
+                i === 0 && record.trigger?.previous && `avant : ${this._state(record.trigger.label, record.trigger.previous)}`,
+                step.port !== undefined && `sortie ${step.port + 1}${step.rule ? ` : ${step.rule}` : ""}`,
+                step.flowName && step.flow !== all[i - 1]?.flow && `flux ${step.flowName}`,
+                step.rebuilt && "suivi reconstitué",
+            ]);
+        });
+        const effects = record.effects || [];
+        for (const effect of effects.slice(0, 8)) {
+            steps.push(row(3, {}, `${this._name(effect.entity)} : ${this._state(effect.entity, effect.new)}`, this._clock(effect.at, true),
+                [effect.old && `avant : ${this._state(effect.entity, effect.old)}`], "effect"));
+        }
+        if (record.stage === "error" || record.stage === "timeout") {
+            steps.push(row(3, {}, record.stage === "error" ? `Erreur ${record.error || ""}`.trim() : "Aucun retour dans le délai", this._clock(seconds(record.observed), true), [], "failed"));
+        }
+        const verdict = effects.length ? "Confirmé : Home Assistant attribue ces changements à cet appel."
+            : record.stage !== "returned" ? "" : record.context ? "Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi."
+                : record.outputType === "mqtt out" ? "Message envoyé en MQTT. Home Assistant ne peut pas confirmer son effet."
+                    : record.action ? "Effet inconnu : relancez « Activer l’audit des actions » dans le collecteur, puis déployez." : "";
+        const base = String(this._config.node_red_url || "").replace(/\/+$/, "");
+        const target = record.path.at(-1);
+        return h("div", {}, h("div", { class: "lanes3 head" }, h("span", {}, "Origine"), h("span", {}, "Node-RED"), h("span", {}, "Maison")), steps,
+            effects.length > 8 && h("p", { class: "note" }, `et ${effects.length - 8} autres changements`),
+            record.omitted > 0 && h("p", { class: "note" }, `${record.omitted} étapes intermédiaires n’ont pas été conservées.`),
+            verdict && h("p", { class: "note" }, verdict),
+            /^https?:\/\//.test(base) && h("a", { class: "link", target: "_blank", rel: "noreferrer", href: `${base}/#node/${encodeURIComponent(target.id)}` }, "Ouvrir dans Node-RED"));
+    }
+}
+
+const CARDS = [
+    [NodeRedAuditCard, "nodered-audit-card", "Journal d’audit Node-RED", "Filtre tout l’historique et rejoue chaque séquence Node-RED."],
+    [NodeRedFlowCard, "nodered-flow-card", "Flux Node-RED", "Montre quel flux Node-RED a causé un changement dans Home Assistant."],
+];
+
 // Home Assistant replaces the element registry while it starts. A card defined before that is lost.
 const started = ["home-assistant", "hc-main"].map(name => customElements.whenDefined(name));
 Promise.race([...started, new Promise(resolve => { setTimeout(resolve, 10000)?.unref?.(); })]).then(() => {
-    if (customElements.get("nodered-flow-card")) return;
-    customElements.define("nodered-flow-card", NodeRedFlowCard);
     window.customCards = window.customCards || [];
-    window.customCards.push({
-        type: "nodered-flow-card", name: "Flux Node-RED", preview: false,
-        description: "Montre quel flux Node-RED a causé un changement dans Home Assistant.",
-        documentationURL: "https://github.com/gillesvs/nodered2homeassistant",
-    });
+    for (const [element, type, name, description] of CARDS) {
+        if (customElements.get(type)) continue;
+        customElements.define(type, element);
+        window.customCards.push({ type, name, description, preview: false, documentationURL: "https://github.com/gillesvs/nodered2homeassistant" });
+    }
 });

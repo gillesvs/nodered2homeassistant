@@ -1,12 +1,17 @@
 title: Audit Node-RED
 views:
-  - title: Audit
+  - title: Journal
+    type: panel
+    cards:
+      - type: custom:nodered-audit-card
+        hours: 168
+        # Lien vers l'éditeur, depuis le détail d'une séquence :
+        # node_red_url: http://192.168.1.10:1880
+  - title: Pourquoi
     type: panel
     cards:
       - type: custom:nodered-flow-card
         hours: 24
-        # Lien vers l'éditeur, depuis le détail d'un parcours :
-        # node_red_url: http://192.168.1.10:1880
         # Relier les lumières que Node-RED commande directement en MQTT :
         # topics:
         #   light.couloir:
