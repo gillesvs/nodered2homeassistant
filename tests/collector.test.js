@@ -6,20 +6,23 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 const register = require("../palette/audit");
 
-function harness() {
+function harness(config = {}) {
     const hooks = {};
     const types = {};
     const records = [];
     const nodes = {
         source: { id: "source", type: "mqtt in", z: "flow" },
+        mqtt: { id: "mqtt", type: "mqtt out", topic: "devices/light", z: "flow" },
         action: { id: "action", type: "api-call-service", z: "flow" }
     };
     register({
+        events: new EventEmitter(),
         hooks: {
             remove() {},
             add(name, callback) { hooks[name.split(".")[0]] = callback; }
         },
         nodes: {
+            eachNode(callback) { Object.values(nodes).forEach(callback); },
             registerType(type, ctor) { types[type] = ctor; },
             createNode(node) {
                 node.on = new EventEmitter().on;
@@ -31,51 +34,67 @@ function harness() {
             getNode(id) { return nodes[id]; }
         }
     });
-    new types["ha-flow-audit-collector"]({});
+    new types["ha-flow-audit-collector"](config);
     const destination = { id: "action", node: nodes.action };
-    function receive(extra) {
-        const event = { source: nodes.source, destination, msg: {
+    function receive(extra, dest = destination) {
+        const event = { source: nodes.source, destination: dest, msg: {
             _msgid: "shared", topic: "zigbee/button", ...extra
         } };
         hooks.preDeliver(event);
         hooks.onReceive(event);
         return event.msg;
     }
-    function finish(msg, error) {
-        hooks.onComplete({ node: destination, msg, error });
+    function finish(msg, error, dest = destination) {
+        hooks.onComplete({ node: dest, msg, error });
     }
-    return { receive, finish, records };
+    return { receive, finish, records, mqtt: { id: "mqtt", node: nodes.mqtt } };
 }
 
 test("parallel attempts retain their own paths, targets and completion", () => {
     const { receive, finish, records } = harness();
     const first = receive();
     const second = receive();
-    assert.notEqual(records[0].attempt, records[1].attempt);
-    assert.deepEqual(records[0].path.map(step => step.id), ["source", "action"]);
-    assert.equal(records[0].topic, "zigbee/button");
-    assert.equal(records[0].id, records[1].id);
+    assert.equal(records.length, 0);
     second._haFlowAuditCall = { domain: "light", service: "turn_on",
         target: { entity_id: ["light.a", "light.b"], area_id: "living_room" },
         data: { private: "excluded" } };
     finish(second);
     finish(first, new TypeError("private message"));
-    assert.deepEqual(records.map(r => r.stage), ["requested", "requested", "returned", "error"]);
-    assert.equal(records[2].attempt, records[1].attempt);
-    assert.deepEqual(records[2].target, second._haFlowAuditCall.target);
-    assert.equal(records[2].action, "light.turn_on");
-    assert.equal(records[3].attempt, records[0].attempt);
-    assert.equal(records[3].error, "TypeError");
+    assert.deepEqual(records.map(r => r.stage), ["returned", "error"]);
+    assert.notEqual(records[0].attempt, records[1].attempt);
+    assert.deepEqual(records[0].path.map(step => step.id), ["source", "action"]);
+    assert.equal(records[0].topic, "zigbee/button");
+    assert.equal(records[0].id, records[1].id);
+    assert.deepEqual(records[0].target, second._haFlowAuditCall.target);
+    assert.equal(records[0].action, "light.turn_on");
+    assert.equal(records[1].error, "TypeError");
     assert.doesNotMatch(JSON.stringify(records), /private/);
 });
 
-test("incomplete requests remain visible and stale results are ignored", () => {
-    const { receive, finish, records } = harness();
-    receive();
-    finish(receive({ _haFlowAuditCall: { domain: "light", service: "turn_off" } }));
-    assert.equal(records.length, 3);
-    assert.equal(records[2].action, "");
-    assert.notEqual(records[0].attempt, records[2].attempt);
+test("timeout and late completion share an attempt even in errors-only mode", async () => {
+    const { receive, finish, records } = harness({ results: "errors", timeout: 1 });
+    finish(receive());
+    const late = receive();
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    finish(late);
+    assert.deepEqual(records.map(r => r.stage), ["timeout", "returned"]);
+    assert.equal(records[0].attempt, records[1].attempt);
+});
+
+test("full scope records MQTT topics and excludes the collector transport", () => {
+    for (const scope of ["ha", "full"]) {
+        for (const results of ["all", "errors"]) {
+            const { receive, finish, records, mqtt } = harness({ scope, results });
+            finish(receive({}, mqtt), undefined, mqtt);
+            assert.equal(records.length, Number(scope === "full" && results === "all"));
+            if (records.length) assert.equal(records[0].outputTopic, "devices/light");
+            const before = records.length;
+            finish(receive({ topic: "nodered_audit/v1/records" }, mqtt), undefined, mqtt);
+            assert.equal(records.length, before);
+            finish(receive({}, mqtt), new Error(), mqtt);
+            assert.equal(records.length, before + Number(scope === "full"));
+        }
+    }
 });
 
 test("bulk setup preserves user outputs, skips conflicts and is repeatable", () => {

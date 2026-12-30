@@ -6,7 +6,8 @@ views:
         title: Derniers parcours Node-RED
         content: |-
           {% for r in state_attr('sensor.node_red_audit', 'records') or [] %}
-          **{{ r.observed | e }} · {{ {'requested': 'Demande', 'returned': 'Retour', 'error': 'Erreur'}.get(r.stage, r.stage) | e }}** {{ r.action | e }} {{ r.entity | e }}
+          **{{ r.observed | e }} · {{ {'requested': 'Demande', 'returned': 'Retour', 'error': 'Erreur', 'timeout': 'Sans retour'}.get(r.stage, r.stage) | e }}** {{ r.action | e }} {{ r.entity | e }}
+          {% if r.outputType is defined %}Sortie {{ r.outputType | e }}{% if r.outputTopic %} · {{ r.outputTopic | e }}{% endif %}{% endif %}
           {% if r.error is defined %} · {{ r.error | e }}{% endif %}
 
           {{ r.path[0].type | e }} {{ r.topic | e }} → {{ r.path | map(attribute='name') | join(' → ') | e }}

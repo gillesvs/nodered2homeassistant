@@ -58,7 +58,12 @@ RED.nodes.registerType('ha-flow-audit', {
     RED.actions.add("ha-flow-audit:activer-l-audit-des-actions", enableActions);
     RED.nodes.registerType("ha-flow-audit-collector", {
         category: "Home Assistant", color: "#80cbc4", inputs: 0, outputs: 1,
-        defaults: { name: { value: "" } },
+        defaults: {
+            name: { value: "" }, scope: { value: "ha" }, results: { value: "all" },
+            timeout: { value: 30, required: true, validate: function (v) {
+                return Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 86400;
+            }}
+        },
         label: function () { return this.name || "Audit HA global"; },
         oneditprepare: function () {
             $("#ha-flow-audit-enable").on("click", enableActions);
@@ -68,9 +73,12 @@ RED.nodes.registerType('ha-flow-audit', {
 </script>
 <script type="text/html" data-template-name="ha-flow-audit-collector">
 <div class="form-row"><label for="node-input-name">Nom</label><input id="node-input-name"></div>
+<div class="form-row"><label for="node-input-scope">Périmètre</label><select id="node-input-scope"><option value="ha">Actions Home Assistant</option><option value="full">Tous les flux Node-RED</option></select></div>
+<div class="form-row"><label for="node-input-results">Résultats</label><select id="node-input-results"><option value="all">Tous les résultats</option><option value="errors">Erreurs et absences de retour</option></select></div>
+<div class="form-row"><label for="node-input-timeout">Délai (s)</label><input id="node-input-timeout" type="number" min="1" max="86400"></div>
 <div class="form-row"><button type="button" class="red-ui-button" id="ha-flow-audit-enable">Activer l’audit des actions</button></div>
 <p>Prépare toutes les actions de ce projet. Déployer ensuite. Relancer après l’ajout de nouvelles actions.</p>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit-collector">
-<p>Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Chaque réception et chaque fin signalée partagent un identifiant de tentative.</p>
+<p>Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Choisir les actions HA ou tous les flux, puis tous les résultats ou les anomalies. Un retour tardif corrige le bilan de la tentative.</p>
 </script>
