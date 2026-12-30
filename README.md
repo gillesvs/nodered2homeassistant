@@ -4,7 +4,7 @@ English | [Français](README.fr.md)
 
 Follow what acts on your home: Node-RED flows, Home Assistant automations and scripts, or any mix of them. The palette publishes the results of Node-RED over MQTT. The integration reads the automations and scripts by itself. It keeps everything for 7 days by default and provides two cards that answer “why did this light turn on?”.
 
-![Node-RED flow card](docs/card.png)
+![Node-RED flow card](docs/card.en.png)
 
 ## Installation
 
@@ -24,7 +24,7 @@ The cards and the palette are in French or English. The cards follow the languag
 
 ## Audit journal
 
-![Node-RED audit journal card](docs/journal.png)
+![Node-RED audit journal card](docs/journal.en.png)
 
 `custom:nodered-audit-card` browses the whole history, whatever its size:
 
@@ -33,7 +33,7 @@ The cards and the palette are in French or English. The cards follow the languag
 - **Calendar**: the “Calendar” view replaces the chart with a grid of days and two-hour slots. Tap a slot to list its events. Red slots contain a problem.
 - **Sequence**: tap an event to see how it unfolded, from its origin to the home, with the time of each step. The arrows move between runs of the same sequence.
 
-![Calendar view](docs/calendar.png)
+![Calendar view](docs/calendar.en.png)
 
 “Confirmed change” means that Home Assistant attributes a state change to the call. “No change seen” means that the Action node returned without changing anything, often because the entity was already in the requested state.
 
