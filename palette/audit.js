@@ -45,6 +45,12 @@ function describeTrigger(origin, msg, values) {
             }
         }
     }
+    // Home Assistant gives a context to each change. It proves which automation or call came before.
+    if (/^(server-|trigger-state$|poll-state$|ha-|api-)/.test(origin.type)) {
+        const context = [msg.data?.new_state?.context, msg.data?.context, msg.payload?.context]
+            .find(found => typeof found?.id === "string")?.id;
+        if (context && context.length <= 64) trigger.context = context;
+    }
     trigger.label = trigger.label.slice(0, 256);
     return trigger;
 }

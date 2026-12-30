@@ -7,7 +7,6 @@ import json
 import logging
 import sqlite3
 
-from homeassistant.components import mqtt
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import callback
 from homeassistant.helpers import target as target_helper
@@ -15,13 +14,15 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_RETENTION, DATABASE, DEFAULT_RETENTION, DOMAIN, TOPIC
+from .const import CONF_HOME_ASSISTANT, CONF_RETENTION, DATABASE, DEFAULT_RETENTION, DOMAIN, TARGETS, TOPIC
 from .database import AuditDatabase
+from .runs import RunTracker
 
 _LOGGER = logging.getLogger(__name__)
 
-TARGETS = ("entity_id", "area_id", "device_id", "floor_id", "label_id")
 STAGES = ("requested", "returned", "error", "timeout")
+# Set by the integration only, never by an MQTT message.
+RESERVED = ("engine", "run", "parent", "item")
 # State changes wait here until the matching record arrives, usually within milliseconds.
 MAX_CONTEXTS = 1000
 MAX_CHANGES = 50
@@ -47,6 +48,10 @@ def parse_row(payload):
         return None
     if row["stage"] not in STAGES or not isinstance(row.get("trigger", {}), dict):
         return None
+    if not isinstance((row.get("trigger") or {}).get("context"), (str, type(None))):
+        return None
+    for key in RESERVED:
+        row.pop(key, None)
     path = row.get("path")
     if not isinstance(path, list) or not 1 <= len(path) <= 64:
         return None
@@ -83,8 +88,9 @@ class AuditHub:
         self._writing = asyncio.Lock()
         self._listeners = set()
         self._unsubscribe = []
+        self._runs = RunTracker(self) if entry.options.get(CONF_HOME_ASSISTANT, True) else None
 
-    async def async_start(self):
+    async def async_start(self, use_mqtt=True):
         self.db = await self.hass.async_add_executor_job(AuditDatabase, self.hass.config.path(DATABASE))
         await self._import_legacy()
         await self._maintain()
@@ -95,10 +101,17 @@ class AuditHub:
         self._unsubscribe = [
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed, event_filter=self._from_user),
             async_track_time_interval(self.hass, self._maintain, timedelta(hours=1)),
-            await mqtt.async_subscribe(self.hass, TOPIC, self.receive, qos=1),
         ]
+        if use_mqtt:
+            from homeassistant.components import mqtt  # noqa: PLC0415
+
+            self._unsubscribe.append(await mqtt.async_subscribe(self.hass, TOPIC, self.receive, qos=1))
+        if self._runs:
+            self._runs.async_start()
 
     async def async_stop(self):
+        if self._runs:
+            await self._runs.async_stop()
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         # Last chance to keep what a running backup is holding back.
@@ -162,6 +175,23 @@ class AuditHub:
                 self._known.popitem(last=False)
         self._schedule_flush()
 
+    @callback
+    def async_add(self, observed, row, update):
+        """Store a record made from an automation or a script. Return the entities it targets."""
+        entities = self.resolve(row)
+        self._rows.append((observed, row, entities))
+        if update:
+            self.recent = deque((row if r["record"] == row["record"] else r for r in self.recent), maxlen=RECENT)
+        else:
+            self.recent.appendleft(row)
+        self._schedule_flush()
+        return entities
+
+    @callback
+    def async_add_effect(self, effect):
+        self._effects.append(effect)
+        self._schedule_flush()
+
     def resolve(self, row):
         """List the entities an action targets, including through areas, devices, labels and groups."""
         target = row.get("target")
@@ -190,13 +220,20 @@ class AuditHub:
     def _from_user(self, data):
         """Cheap first filter: ignore updates that only touch attributes."""
         old, new = data["old_state"], data["new_state"]
-        return new is not None and new.context.user_id is not None and (old is None or old.state != new.state)
+        if new is None or (old is not None and old.state == new.state):
+            return False
+        return new.context.user_id is not None or (self._runs is not None and self._runs.owns(new.context.id))
 
     @callback
     def _state_changed(self, event):
         old, new = event.data["old_state"], event.data["new_state"]
         context = new.context.id
         change = (context, new.entity_id, new.last_changed.timestamp(), old.state if old else None, new.state)
+        # A script that starts then stops is not an effect on the home.
+        if self._runs and self._runs.owns(context) and not new.entity_id.startswith("script."):
+            self._runs.add_change(context, change[1:])
+        if new.context.user_id is None:
+            return
         if context in self._known:
             self._effects.append(change)
             self._schedule_flush()
@@ -263,3 +300,6 @@ class AuditHub:
 
     async def async_get(self, record):
         return await self.hass.async_add_executor_job(self.db.get, record)
+
+    async def async_chain(self, row):
+        return await self.hass.async_add_executor_job(self.db.chain, row)

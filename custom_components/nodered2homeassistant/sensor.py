@@ -3,6 +3,8 @@
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import callback
 
+from .const import SENSOR_ID
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([AuditSensor(entry.runtime_data)])
@@ -10,7 +12,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class AuditSensor(SensorEntity):
     _attr_name = "Node-RED Audit"
-    _attr_unique_id = "nodered_audit_recent"
+    _attr_unique_id = SENSOR_ID
     _attr_icon = "mdi:sitemap-outline"
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT

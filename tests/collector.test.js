@@ -167,6 +167,20 @@ test("values stay out of the records unless they are asked for", () => {
     assert.doesNotMatch(JSON.stringify(records), /private/);
 });
 
+test("the context of the trigger links the route to what came before", () => {
+    const send = (type, msg) => {
+        const { hooks, nodes, receive, finish, records, mqtt } = harness({ scope: "outputs" });
+        nodes.source.type = type;
+        finish(receive(msg, mqtt), undefined, mqtt);
+        return records[0].trigger;
+    };
+    const data = { entity_id: "light.a", new_state: { state: "on", context: { id: "CTX", user_id: "private" } } };
+    assert.deepEqual(send("server-state-changed", { data }), { kind: "ha", label: "light.a", context: "CTX" });
+    assert.equal(send("server-events", { payload: { event_type: "x", context: { id: "EVT" } } }).context, "EVT");
+    assert.equal(send("server-state-changed", { data: { entity_id: "light.a" } }).context, undefined);
+    assert.equal(send("mqtt in", { data }).context, undefined);
+});
+
 test("the editor texts exist in every language", () => {
     const palette = path.join(__dirname, "../palette");
     const read = file => readFileSync(path.join(palette, file), "utf8");

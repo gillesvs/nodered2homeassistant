@@ -79,6 +79,22 @@ test("a sequence goes from its origin to the home", () => {
     assert.deepEqual(steps.map(s => [s.column, Math.round(s.time - T)]), [[1, 0], [2, 0], [3, 60]]);
 });
 
+test("the action of a script wins over the Node-RED call that started it", () => {
+    const effects = [{ entity: "light.a", at: T, new: "on" }];
+    const call = record(T - 1, { action: "script.x", entities: ["script.x"], effects });
+    const action = record(T - 0.5, { engine: "script", effects });
+    for (const records of [[call, action], [action, call]]) assert.equal(card.explain([change(T)], records)[0].record, action);
+});
+
+test("a chain keeps the change that leads to the next run", () => {
+    const cause = { record: "1", effects: [{ entity: "light.b" }, { entity: "light.a" }] };
+    const row = { record: "2", trigger: { label: "light.a" }, effects: [{ entity: "light.c" }], causes: [cause] };
+    const [first, last] = card.chainOf(row);
+    assert.deepEqual(first.effects, [{ entity: "light.a" }]);
+    assert.equal(last, row);
+    assert.deepEqual(card.chainOf({ record: "3" }), [{ record: "3" }]);
+});
+
 test("every French text has an English version", () => {
     const source = require("node:fs").readFileSync(path.join(__dirname, "../custom_components/nodered2homeassistant/frontend/nodered-flow-card.js"), "utf8");
     const code = source.slice(source.indexOf("/* Pure logic")).replace(/^\s*(\/\/|\/?\*).*$/gm, "");
