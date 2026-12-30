@@ -106,3 +106,8 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 ## Compatibilité
 
 Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.6 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+
+
+<a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
+
+[Support this project](https://www.buymeacoffee.com/roan7dxbbb)
