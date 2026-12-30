@@ -16,3 +16,61 @@ RED.nodes.registerType('ha-flow-audit', {
 <script type="text/html" data-help-name="ha-flow-audit">
 <p>Relier la sortie à MQTT out avec topic vide. Placer ce nœud en dérivation avant une action HA, après sa sortie, ou après un nœud Catch.</p>
 </script>
+<script type="text/javascript">
+(function () {
+    // Ask Action for the resolved identifiers only. Service data can contain private text.
+    const output = {
+        property: "_haFlowAuditCall", propertyType: "msg", valueType: "jsonata",
+        value: '($c := $outputData("data"); {"domain": $c.domain, "service": $c.service, "target": $c.target, "entity_id": $c.data.entity_id})'
+    };
+    function enableActions() {
+        const edits = [];
+        let conflicts = 0;
+        let legacy = 0;
+        RED.nodes.eachNode(function (node) {
+            if (node.type !== "api-call-service") return;
+            if ((node.version || 0) < 2) {
+                legacy++;
+                return;
+            }
+            const outputs = node.outputProperties || [];
+            const existing = outputs.find(item => item.propertyType === "msg" && item.property === output.property);
+            if (existing) {
+                if (existing.valueType !== output.valueType || existing.value !== output.value) conflicts++;
+                return;
+            }
+            edits.push({ t: "edit", node, changes: { outputProperties: node.outputProperties }, changed: node.changed });
+            node.outputProperties = outputs.concat({ ...output });
+            node.changed = true;
+            node.dirty = true;
+            RED.events.emit("nodes:change", node);
+        });
+        if (edits.length) {
+            RED.history.push({ t: "multi", events: edits, dirty: RED.nodes.dirty() });
+            RED.nodes.dirty(true);
+            RED.view.redraw();
+        }
+        RED.notify(edits.length + " action(s) préparée(s). " +
+            (conflicts ? conflicts + " conflit(s) sur msg._haFlowAuditCall. " : "") +
+            (legacy ? legacy + " ancienne(s) action(s) à mettre à niveau dans la palette HA. " : "") +
+            (edits.length ? "Déployer pour appliquer." : ""), (conflicts || legacy) ? "warning" : "info");
+    }
+    RED.actions.add("ha-flow-audit:activer-l-audit-des-actions", enableActions);
+    RED.nodes.registerType("ha-flow-audit-collector", {
+        category: "Home Assistant", color: "#80cbc4", inputs: 0, outputs: 1,
+        defaults: { name: { value: "" } },
+        label: function () { return this.name || "Audit HA global"; },
+        oneditprepare: function () {
+            $("#ha-flow-audit-enable").on("click", enableActions);
+        }
+    });
+})();
+</script>
+<script type="text/html" data-template-name="ha-flow-audit-collector">
+<div class="form-row"><label for="node-input-name">Nom</label><input id="node-input-name"></div>
+<div class="form-row"><button type="button" class="red-ui-button" id="ha-flow-audit-enable">Activer l’audit des actions</button></div>
+<p>Prépare toutes les actions de ce projet. Déployer ensuite. Relancer après l’ajout de nouvelles actions.</p>
+</script>
+<script type="text/html" data-help-name="ha-flow-audit-collector">
+<p>Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Chaque réception et chaque fin signalée partagent un identifiant de tentative.</p>
+</script>
