@@ -1,8 +1,11 @@
 {
   "audit": {
     "label": "Audit HA",
-    "action": "Action HA",
-    "target": "Cible",
+    "name": "Nom",
+    "action": "Description",
+    "actionHint": "Ce que fait le flux, en texte libre. Vide : le nom du nœud.",
+    "target": "Entité HA",
+    "targetHint": "Facultatif. À remplir seulement si l’action modifie une entité de Home Assistant, par exemple cover.garage.",
     "observation": "Observation",
     "requested": "Demande",
     "returned": "Retour du nœud",

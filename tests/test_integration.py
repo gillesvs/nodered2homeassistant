@@ -305,6 +305,23 @@ async def test_families_and_entities(hass, entry, hass_ws_client):
     assert not (await client.receive_json())["success"]
 
 
+async def test_reported_actions(hass, entry, hass_ws_client):
+    def reported(**extra):
+        item = flow_row(**extra)
+        item["path"][-1]["type"] = "ha-flow-audit"
+        return item
+
+    await send(
+        hass, reported(action="Envoyer un SMS", entity=""), reported(action="Sauvegarde v1.2", entity=""),
+        reported(action="Ouvrir le garage", entity="cover.garage"), reported(action="light.turn_on", entity="light.salon"),
+    )
+    client = await hass_ws_client(hass)
+    result = await summary(client, [0, dt_util.utcnow().timestamp() + 60])
+    assert result["facets"]["category"] == {"reported": 2, "cover": 1, "light": 1}
+    (found,) = (await query(client, entity="cover.garage"))["records"]
+    assert found["action"] == "Ouvrir le garage"
+
+
 async def test_runs_of_one_sequence(hass, entry, hass_ws_client):
     await send(hass, flow_row(), flow_row(), flow_row(kind="ha"))
     client = await hass_ws_client(hass)

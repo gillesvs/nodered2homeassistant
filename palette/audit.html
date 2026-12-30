@@ -2,20 +2,24 @@
 RED.nodes.registerType('ha-flow-audit', {
     category: 'nodered2homeassistant', color: '#80cbc4', inputs: 1, outputs: 1,
     defaults: {
-        action: {value:'',required:true}, entity: {value:''},
+        name: {value:''}, action: {value:''}, entity: {value:''},
         stage: {value:'requested',required:true}
     },
-    label: function() { return this.action || this._('audit.label'); },
+    label: function() { return this.name || this.action || this._('audit.label'); },
+    labelStyle: function() { return this.name ? 'node_label_italic' : ''; },
     paletteLabel: function() { return this._('audit.label'); }
 });
 </script>
 <script type="text/html" data-template-name="ha-flow-audit">
-<div class="form-row"><label for="node-input-action" data-i18n="audit.action">HA action</label><input id="node-input-action" placeholder="light.turn_on"></div>
-<div class="form-row"><label for="node-input-entity" data-i18n="audit.target">Target</label><input id="node-input-entity" placeholder="light.salon"></div>
+<div class="form-row"><label for="node-input-name" data-i18n="audit.name">Name</label><input id="node-input-name"></div>
+<div class="form-row"><label for="node-input-action" data-i18n="audit.action">Description</label><input id="node-input-action"><div class="form-tips" style="margin:6px 0 0 104px;max-width:none" data-i18n="audit.actionHint">What this flow does, in your own words. Empty: the name of the node.</div></div>
+<div class="form-row"><label for="node-input-entity" data-i18n="audit.target">HA entity</label><input id="node-input-entity"><div class="form-tips" style="margin:6px 0 0 104px;max-width:none" data-i18n="audit.targetHint">Optional. Fill it in only if the action changes an entity of Home Assistant, such as cover.garage.</div></div>
 <div class="form-row"><label for="node-input-stage" data-i18n="audit.observation">Observation</label><select id="node-input-stage"><option value="requested" data-i18n="audit.requested">Request</option><option value="returned" data-i18n="audit.returned">Node reply</option><option value="error" data-i18n="audit.error">Error</option></select></div>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit">
-<p>Wire the output to an MQTT out node with an empty topic. Place this node on a side branch before a Home Assistant Action node, after its output, or after a Catch node.</p>
+<p>Reports in Home Assistant an action that the global collector does not recognise: a text message, a backup, a device driven over TCP. It does not run anything.</p>
+<p>Place this node on a side branch beside the action, after its output, or after a Catch node. Wire its output to an MQTT out node with an empty topic: it only carries the audit record, not your message.</p>
+<p><b>Description</b> is a free text. <b>HA entity</b> is optional: it links the action to the changes of this entity. Separate several entities with commas. Both accept a property of the message, such as <code>msg.payload.name</code>.</p>
 </script>
 <script type="text/javascript">
 (function () {

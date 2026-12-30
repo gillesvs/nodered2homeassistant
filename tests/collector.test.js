@@ -26,14 +26,15 @@ function harness(config = {}) {
             eachNode(callback) { Object.values(nodes).forEach(callback); },
             registerType(type, ctor) { types[type] = ctor; },
             createNode(node) {
-                node.on = new EventEmitter().on;
+                node.on ??= new EventEmitter().on;
                 node.send = (envelope) => {
                     assert.equal(envelope.topic, "nodered_audit/v1/records");
                     records.push(JSON.parse(envelope.payload));
                 };
             },
             getNode(id) { return nodes[id]; }
-        }
+        },
+        util: { getMessageProperty: (msg, key) => key.split(".").reduce((value, part) => value?.[part], msg) }
     });
     new types["ha-flow-audit-collector"](config);
     const destination = { id: "action", node: nodes.action };
@@ -48,7 +49,7 @@ function harness(config = {}) {
     function finish(msg, error, dest = destination) {
         hooks.onComplete({ node: dest, msg, error });
     }
-    return { receive, finish, records, hooks, nodes, mqtt: { id: "mqtt", node: nodes.mqtt } };
+    return { types, receive, finish, records, hooks, nodes, mqtt: { id: "mqtt", node: nodes.mqtt } };
 }
 
 test("parallel attempts retain their own paths, targets and completion", () => {
@@ -179,6 +180,26 @@ test("the context of the trigger links the route to what came before", () => {
     assert.equal(send("server-events", { payload: { event_type: "x", context: { id: "EVT" } } }).context, "EVT");
     assert.equal(send("server-state-changed", { data: { entity_id: "light.a" } }).context, undefined);
     assert.equal(send("mqtt in", { data }).context, undefined);
+});
+
+test("an action can be reported in free words, without an entity", () => {
+    const report = (config, extra = {}) => {
+        const { types, hooks, nodes } = harness();
+        const sent = [];
+        const node = Object.assign(new EventEmitter(), {});
+        nodes.report = { id: "report", type: "ha-flow-audit", z: "flow" };
+        types["ha-flow-audit"].call(node, { stage: "returned", ...config });
+        const event = { source: nodes.source, destination: { id: "report", node: nodes.report }, msg: { _msgid: "m", topic: "t", ...extra } };
+        hooks.preDeliver(event);
+        node.emit("input", event.msg, msg => sent.push(JSON.parse(msg.payload)), error => assert.ifError(error));
+        return [sent[0].action, sent[0].entity];
+    };
+    assert.deepEqual(report({ action: "Envoyer un SMS" }), ["Envoyer un SMS", ""]);
+    assert.deepEqual(report({ name: "Sauvegarde", action: "", entity: "" }), ["Sauvegarde", ""]);
+    assert.deepEqual(report({ name: "Repli", action: "msg.payload.absent" }), ["Repli", ""]);
+    assert.deepEqual(report({ action: "msg.payload.what", entity: "msg.entity" }, { payload: { what: "Arroser" }, entity: "switch.pompe" }), ["Arroser", "switch.pompe"]);
+    // Nodes saved by earlier versions.
+    assert.deepEqual(report({ action: "cover.open_cover", entity: "cover.garage" }), ["cover.open_cover", "cover.garage"]);
 });
 
 test("the editor texts exist in every language", () => {

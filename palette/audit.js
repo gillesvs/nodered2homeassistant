@@ -295,13 +295,13 @@ module.exports = function (RED) {
             const resolve = (value) => {
                 if (!value?.startsWith("msg.")) return value || "";
                 const result = RED.util.getMessageProperty(msg, value.slice(4));
-                return typeof result === "string" ? result : "";
+                return ["string", "number"].includes(typeof result) ? String(result).slice(0, 256) : "";
             };
             send({
                 _haAuditTransport: true, topic: auditTopic, qos: 1, retain: false,
                 payload: JSON.stringify({
                     ...msg._haFlowAudit, record: randomUUID(),
-                    observed: new Date().toISOString(), action: resolve(config.action),
+                    observed: new Date().toISOString(), action: resolve(config.action) || String(config.name || "").slice(0, 256),
                     entity: resolve(config.entity), stage: config.stage
                 })
             });
