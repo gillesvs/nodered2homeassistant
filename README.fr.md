@@ -8,6 +8,8 @@ Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Hom
 
 ## Installation
 
+[![Ouvrir dans le Marketplace Home Assistant ou HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gillesvs&repository=nodered2homeassistant&category=integration)
+
 Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQTT ni Node-RED ne sont nécessaires.
 
 1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
