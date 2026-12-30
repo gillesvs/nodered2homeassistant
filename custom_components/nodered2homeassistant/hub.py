@@ -89,7 +89,7 @@ class AuditHub:
         await self._import_legacy()
         await self._maintain()
         rows, _ = await self.hass.async_add_executor_job(
-            self.db.search, 0, dt_util.utcnow().timestamp() + 86400, None, (), (), RECENT
+            self.db.search, 0, dt_util.utcnow().timestamp() + 86400, {}, RECENT
         )
         self.recent.extend(rows)
         self._unsubscribe = [
@@ -257,6 +257,9 @@ class AuditHub:
 
     async def async_search(self, *args):
         return await self.hass.async_add_executor_job(self.db.search, *args)
+
+    async def async_summary(self, *args):
+        return await self.hass.async_add_executor_job(self.db.summary, *args)
 
     async def async_get(self, record):
         return await self.hass.async_add_executor_job(self.db.get, record)

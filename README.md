@@ -10,11 +10,30 @@ Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les action
 2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **Node-RED Flow Audit** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
 3. Installer **node-red-contrib-home-assistant-flow-audit** dans le gestionnaire de palettes Node-RED. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des actions** pour récupérer le service et les cibles résolues des nœuds Action HA, puis déployer. Réutiliser ce bouton après un ajout ou un import d’actions. Les sorties existantes sont conservées et les conflits sont signalés.
-5. Ajouter la carte **Flux Node-RED** à un tableau de bord. L’intégration la charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
+5. Ajouter les cartes **Journal d’audit Node-RED** et **Flux Node-RED** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
 
 Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
 
-## Lire la carte
+## Journal d’audit
+
+![Carte Journal d’audit Node-RED](docs/journal.png)
+
+`custom:nodered-audit-card` parcourt tout l’historique conservé, sans limite de nombre :
+
+- **Période** : 24 heures, 7 jours, 30 jours ou deux dates. Toucher une barre de l’histogramme zoome sur ce jour, puis sur ces heures.
+- **Filtres** : type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
+- **Séquence** : toucher un événement affiche son déroulé, de l’origine à la maison, avec l’heure de chaque étape. Les flèches passent d’une exécution à l’autre de la même séquence.
+
+Résultat « Changement confirmé » : Home Assistant attribue un changement d’état à l’appel. « Sans changement constaté » : l’action est revenue sans rien changer, souvent parce que l’entité était déjà dans l’état demandé.
+
+Options : `title`, `hours` (24, 168 ou 720), `flow` (flux affiché à l’ouverture) et `node_red_url`.
+
+Le journal ne contient que l’activité de Node-RED. Pour expliquer aussi les changements venus d’ailleurs, utiliser la carte suivante.
+
+## Expliquer une entité
+
+`custom:nodered-flow-card` part d’une entité.
+
 
 La frise montre quand chaque entité était active et quand Node-RED a agi. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
 
@@ -36,6 +55,10 @@ Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audi
 | `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+
+### Mise à niveau depuis 0.4
+
+Mettre à jour l’intégration et redémarrer. La base est convertie au démarrage. Un retour à la 0.4 n’est ensuite plus possible sans supprimer `nodered2homeassistant.db`. La palette 0.5 est identique à la 0.4.
 
 ### Mise à niveau depuis 0.3
 
@@ -65,4 +88,4 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.4 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.5 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.

@@ -1,8 +1,10 @@
 """SQLite storage. Everything here blocks and must run in the executor."""
 
+from bisect import bisect_right
 from contextlib import closing
 import json
 from pathlib import Path
+import re
 import sqlite3
 import threading
 
@@ -30,6 +32,38 @@ CREATE INDEX IF NOT EXISTS effects_at ON effects (at);
 """
 
 
+# Columns added in 0.5. Each one is a filter of the journal.
+FACETS = ("category", "kind", "flow")
+RESULTS = {
+    "problem": "stage IN ('error', 'timeout')",
+    "confirmed": "context IN (SELECT context FROM effects)",
+    "unconfirmed": "stage = 'returned' AND context IS NOT NULL AND context NOT IN (SELECT context FROM effects)",
+}
+OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action"}
+
+
+def classify(row):
+    """Return what the journal filters on: category, trigger kind, flow and sequence."""
+    first, last = row["path"][0], row["path"][-1]
+    domain = row["action"].partition(".")[0]
+    if domain == "homeassistant" and "." in row["entity"]:
+        domain = row["entity"].partition(".")[0]
+    kind = (row.get("trigger") or {}).get("kind")
+    flow = last.get("flowName")
+    return (
+        domain or OUTPUTS.get(row.get("outputType"), "other"),
+        kind if isinstance(kind, str) else "other",
+        flow if isinstance(flow, str) and flow else last["flow"],
+        # Same start, same end, same action: runs of one sequence, whatever branch they took.
+        "|".join((first["id"], last["id"], row["action"], row["entity"] or row.get("outputTopic") or "")),
+    )
+
+
+def _dump(row):
+    # Readable accents, so that a text search finds them.
+    return json.dumps(row, separators=(",", ":"), ensure_ascii=False)
+
+
 def _marks(values):
     return ",".join("?" * len(values))
 
@@ -48,6 +82,24 @@ class AuditDatabase:
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(SCHEMA)
+        self._upgrade()
+
+    def _upgrade(self):
+        """Add the filter columns to a database created by 0.4."""
+        if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+            return
+        with self._db as db:
+            db.execute("BEGIN")
+            for column in (*FACETS, "sequence"):
+                db.execute(f"ALTER TABLE records ADD COLUMN {column} TEXT")
+            for record, data in db.execute("SELECT record, data FROM records").fetchall():
+                row = json.loads(data)
+                db.execute(
+                    "UPDATE records SET data = ?, category = ?, kind = ?, flow = ?, sequence = ? WHERE record = ?",
+                    (_dump(row), *classify(row), record),
+                )
+            db.execute("CREATE INDEX records_sequence ON records (sequence, observed)")
+            db.execute("PRAGMA user_version = 1")
 
     def close(self):
         with self._lock:
@@ -76,9 +128,9 @@ class AuditDatabase:
                             "DELETE FROM records WHERE attempt = ? AND stage = 'timeout'", (attempt,)
                         )
                 added = db.execute(
-                    "INSERT OR IGNORE INTO records VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (row["record"], observed, attempt, row["stage"], row.get("outputTopic"),
-                     row.get("context"), json.dumps(row, separators=(",", ":"))),
+                     row.get("context"), _dump(row), *classify(row)),
                 ).rowcount
                 if added:
                     db.executemany(
@@ -108,9 +160,10 @@ class AuditDatabase:
             found = self._db.execute("SELECT data FROM records WHERE record = ?", (record,)).fetchone()
             return self._complete([json.loads(found[0])])[0] if found else None
 
-    def search(self, start, end, entity=None, topics=(), stages=(), limit=500):
-        """Return the newest matching rows first, and whether more exist."""
+    def _where(self, start, end, filters, skip=None):
+        """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
+        entity, topics = filters.get("entity"), filters.get("topics") or ()
         if entity or topics:
             either = []
             if entity:
@@ -123,16 +176,56 @@ class AuditDatabase:
                 either.append(f"topic IN ({_marks(topics)})")
                 args += topics
             where.append(f"({' OR '.join(either)})")
-        if stages:
+        if stages := filters.get("stages"):
             where.append(f"stage IN ({_marks(stages)})")
             args += stages
+        for column in (*FACETS, "sequence"):
+            if column != skip and filters.get(column) is not None:
+                where.append(f"{column} = ?")
+                args.append(filters[column])
+        if result := filters.get("result"):
+            where.append(RESULTS[result])
+        if text := filters.get("search"):
+            pattern = "%" + re.sub(r"([\\\\%_])", r"\\\1", text) + "%"
+            either = ["data LIKE ? ESCAPE '\\'"]
+            args.append(pattern)
+            if named := filters.get("search_entities"):
+                either += [
+                    f"record IN (SELECT record FROM targets WHERE entity IN ({_marks(named)}))",
+                ]
+                args += named
+            where.append(f"({' OR '.join(either)})")
+        return " AND ".join(where), args
+
+    def search(self, start, end, filters, limit):
+        """Return the newest matching rows first, and whether more exist."""
+        where, args = self._where(start, end, filters)
         with self._lock:
             found = self._db.execute(
-                f"SELECT data FROM records WHERE {' AND '.join(where)} "
-                "ORDER BY observed DESC, rowid DESC LIMIT ?",
+                f"SELECT data FROM records WHERE {where} ORDER BY observed DESC, rowid DESC LIMIT ?",
                 (*args, limit + 1),
             ).fetchall()
             return self._complete([json.loads(data) for (data,) in found[:limit]]), len(found) > limit
+
+    def summary(self, edges, filters):
+        """Count results between consecutive edges, and what each filter value would give."""
+        start, end = edges[0], edges[-1]
+        where, args = self._where(start, end, filters)
+        total, problems = [0] * (len(edges) - 1), [0] * (len(edges) - 1)
+        facets = {}
+        with self._lock:
+            for observed, stage in self._db.execute(f"SELECT observed, stage FROM records WHERE {where}", args):
+                slot = min(bisect_right(edges, observed) - 1, len(total) - 1)
+                total[slot] += 1
+                problems[slot] += stage in ("error", "timeout")
+            for column in FACETS:
+                # Ignore the filter itself, so that its other values stay reachable.
+                where, args = self._where(start, end, filters, skip=column)
+                facets[column] = dict(self._db.execute(
+                    f"SELECT {column}, COUNT(*) FROM records WHERE {where} GROUP BY {column}", args
+                ).fetchall())
+            oldest = self._db.execute("SELECT MIN(observed) FROM records").fetchone()[0]
+        return {"total": total, "problems": problems, "facets": facets, "oldest": oldest}
 
     def _complete(self, rows):
         """Add resolved entities and proven effects."""
