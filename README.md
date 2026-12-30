@@ -18,7 +18,25 @@ For automations and scripts only, step 2 and step 5 are enough: neither MQTT nor
 4. In the collector, choose the scope, the filter and the timeout. Click **Enable Action node audit** to capture the service and the resolved targets of Home Assistant Action nodes, then deploy. Use this button again after adding or importing Action nodes. Existing outputs are kept and conflicts are reported.
 5. Add the **nodered2homeassistant: audit journal** and **nodered2homeassistant: explain an entity** cards to a dashboard. The integration loads them itself: there is no resource to declare. For a dedicated page, paste [the audit view](dashboard/audit.yaml) into the raw configuration editor of an empty dashboard.
 
-To study causes, choose the scope **All outputs** and check **Values** in the collector.
+### Node-RED configuration
+
+A single collector, wired to an **mqtt out** node with an empty topic, covers every tab. Your flows stay as they are:
+
+![Node-RED editor with the Global HA audit node wired to an mqtt out node, above an ordinary flow](docs/node-red-flow.en.png)
+
+Double-click the **Global HA audit** node to set its options:
+
+![Options of the Global HA audit node, after a click on Enable Action node audit](docs/node-red-collector.en.png)
+
+| Option | Purpose |
+| --- | --- |
+| **Scope** | What gives a record: Home Assistant Action nodes (default), all outputs (HA, MQTT, HTTP) or all flows. See [Choose how much to audit](#choose-how-much-to-audit) |
+| **Results** | All results (default), or only errors and missing replies |
+| **Timeout (s)** | Time without a reply before “No reply”, from 1 to 86,400 seconds (30 by default) |
+| **Values** | Records a short summary of the trigger value and the rule followed. Off by default |
+| **Enable Action node audit** | Prepares the Action nodes, so that each change can be linked to its call. Deploy afterwards, and click again after adding Action nodes |
+
+To study causes, choose the scope **All outputs** and check **Values**, as in the picture.
 
 The cards and the palette are in French or English. The cards follow the language of Home Assistant, the palette that of the Node-RED editor.
 

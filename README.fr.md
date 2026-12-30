@@ -18,7 +18,25 @@ Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQT
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des nœuds Action** pour récupérer le service et les cibles résolues des nœuds Action de Home Assistant, puis déployer. Réutiliser ce bouton après un ajout ou un import de nœuds Action. Les sorties existantes sont conservées et les conflits sont signalés.
 5. Ajouter les cartes **nodered2homeassistant : journal d’audit** et **nodered2homeassistant : explication d’une entité** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
 
-Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
+### Configuration de Node-RED
+
+Un seul collecteur, relié à un nœud **mqtt out** au topic vide, couvre tous les onglets. Les flux existants ne changent pas :
+
+![Éditeur Node-RED avec le nœud Audit HA global relié à un nœud mqtt out, au-dessus d’un flux ordinaire](docs/node-red-flow.fr.png)
+
+Un double-clic sur le nœud **Audit HA global** ouvre ses options :
+
+![Options du nœud Audit HA global, après un clic sur Activer l’audit des nœuds Action](docs/node-red-collector.fr.png)
+
+| Option | Rôle |
+| --- | --- |
+| **Périmètre** | Ce qui donne un bilan : nœuds Action Home Assistant (par défaut), toutes les sorties (HA, MQTT, HTTP) ou tous les flux. Voir [Choisir le volume d’audit](#choisir-le-volume-daudit) |
+| **Résultats** | Tous les résultats (par défaut), ou seulement les erreurs et absences de retour |
+| **Délai (s)** | Temps sans retour avant « Sans retour », de 1 à 86 400 secondes (30 par défaut) |
+| **Valeurs** | Enregistre un court résumé de la valeur du déclencheur et la règle suivie. Désactivé par défaut |
+| **Activer l’audit des nœuds Action** | Prépare les nœuds Action, pour relier chaque changement à son appel. Déployer ensuite, et recliquer après l’ajout de nœuds Action |
+
+Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs**, comme sur l’image.
 
 Les cartes et la palette existent en français et en anglais. Les cartes suivent la langue de Home Assistant, la palette celle de l’éditeur Node-RED.
 
