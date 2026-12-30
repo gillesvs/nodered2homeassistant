@@ -101,3 +101,7 @@ Each route is limited to its origin and its last 63 steps. The details of the se
 ## Compatibility
 
 Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.6 was tested with Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 and Home Assistant 2026.10.4. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
+
+<a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
+
+[Support this project](https://www.buymeacoffee.com/roan7dxbbb)
