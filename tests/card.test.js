@@ -78,3 +78,36 @@ test("a sequence goes from its origin to the home", () => {
     const steps = card.sequenceSteps({ started: iso(T), action: "light.turn_on", path });
     assert.deepEqual(steps.map(s => [s.column, Math.round(s.time - T)]), [[1, 0], [2, 0], [3, 60]]);
 });
+
+test("every French text has an English version", () => {
+    const source = require("node:fs").readFileSync(path.join(__dirname, "../custom_components/nodered2homeassistant/frontend/nodered-flow-card.js"), "utf8");
+    const code = source.slice(source.indexOf("/* Pure logic")).replace(/^\s*(\/\/|\/?\*).*$/gm, "");
+    const used = [...code.matchAll(/\bt\("([^"]+)"\)/g)].map(m => m[1]);
+    for (const [, text] of code.matchAll(/\bt`((?:\$\{(?:[^{}`]|`[^`]*`)*\}|[^`$])*)`/g)) {
+        let i = 0;
+        used.push(text.replace(/\$\{(?:[^{}`]|`[^`]*`)*\}/g, () => `{${i++}}`));
+    }
+    assert.ok(used.length > 80, String(used.length));
+    assert.deepEqual(used.filter(text => !(text in card.ENGLISH)), []);
+    // Any other accented text must be a key of the table, translated where it is displayed.
+    const loose = [...code.replace(/\bt\("[^"]+"\)/g, "").matchAll(/"([^"`\n]*[éèêàçôÉ’«][^"`\n]*)"/g)].map(m => m[1]);
+    assert.deepEqual(loose.filter(text => !(text in card.ENGLISH)), []);
+    for (const [french, english] of Object.entries(card.ENGLISH)) {
+        assert.deepEqual((english.match(/\{\d\}/g) || []).sort(), (french.match(/\{\d\}/g) || []).sort(), french);
+    }
+    assert.equal(card.t`Déclenché par ${"x"}`, "Triggered by x");
+});
+
+test("calendar slots stay sorted and follow the local clock", () => {
+    const at = (...parts) => new Date(...parts).getTime() / 1000;
+    // Across both clock changes in Europe, then a day that is not over.
+    for (const [from, to] of [[at(2026, 2, 27), at(2026, 2, 31)], [at(2026, 9, 23), at(2026, 9, 27)], [at(2026, 11, 29, 9), at(2026, 11, 30, 15, 30)]]) {
+        const days = card.calendarSlots(from, to);
+        const edges = days.flat().map(slot => slot[0]);
+        assert.deepEqual(edges, [...edges].sort((a, b) => a - b));
+        assert.equal(days.flat().at(-1)[1], to);
+        assert.ok(days.every(day => new Date(day[0][0] * 1000).getHours() === 0));
+    }
+    assert.equal(card.calendarSlots(at(2026, 11, 30), at(2026, 11, 30, 15, 30))[0].length, 8);
+    assert.ok(card.calendarSlots(0, 90 * 86400).flat().length < 1200);
+});

@@ -74,7 +74,7 @@ async def ws_records(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/summary",
     # Timestamps chosen by the card, which knows the time zone and the width of the chart.
-    vol.Required("edges"): vol.All([vol.Coerce(float)], vol.Length(min=2, max=200)),
+    vol.Required("edges"): vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200)),
     **FILTERS,
 })
 @websocket_api.async_response
