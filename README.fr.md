@@ -2,11 +2,13 @@
 
 [English](README.md) | Français
 
-Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les actions domotiques et les anomalies. La palette publie les résultats sur MQTT. L’intégration Home Assistant les conserve 7 jours par défaut et fournit une carte qui répond à « pourquoi cette lumière s’est allumée ? ».
+Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Home Assistant, ou un mélange des deux. La palette publie les résultats de Node-RED sur MQTT. L’intégration lit elle-même les automatisations et les scripts. Elle conserve le tout 7 jours par défaut et fournit deux cartes qui répondent à « pourquoi cette lumière s’est allumée ? ».
 
 ![Carte Flux Node-RED](docs/card.png)
 
 ## Installation
+
+Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQTT ni Node-RED ne sont nécessaires.
 
 1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
 2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **nodered2homeassistant** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
@@ -25,7 +27,7 @@ Les cartes et la palette existent en français et en anglais. Les cartes suivent
 `custom:nodered-audit-card` parcourt tout l’historique conservé, sans limite de nombre :
 
 - **Période** : 24 heures, 7 jours, 30 jours ou deux dates. Toucher une barre de l’histogramme zoome sur ce jour, puis sur ces heures.
-- **Filtres** : type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
+- **Filtres** : moteur (Node-RED, automatisations, scripts ou mixte), type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
 - **Calendrier** : la vue « Calendrier » remplace l’histogramme par une grille de jours et de tranches de deux heures. Toucher une case liste ses événements. Les cases rouges contiennent une anomalie.
 - **Séquence** : toucher un événement affiche son déroulé, de l’origine à la maison, avec l’heure de chaque étape. Les flèches passent d’une exécution à l’autre de la même séquence.
 
@@ -35,21 +37,21 @@ Résultat « Changement confirmé » : Home Assistant attribue un changement d�
 
 Options : `title`, `hours` (24, 168 ou 720), `view` (`bars` ou `calendar`), `flow` (flux affiché à l’ouverture) et `node_red_url`.
 
-Le journal ne contient que l’activité de Node-RED. Pour expliquer aussi les changements venus d’ailleurs, utiliser la carte suivante.
+Le journal contient l’activité de Node-RED, des automatisations et des scripts. Pour expliquer aussi les changements venus d’ailleurs, utiliser la carte suivante.
 
 ## Expliquer une entité
 
 `custom:nodered-flow-card` part d’une entité.
 
-La frise montre quand chaque entité était active et quand Node-RED a agi. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
+La frise montre quand chaque entité était active et quand une action a eu lieu. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
 
 | Niveau | Signification |
 | --- | --- |
-| Certain | Home Assistant attribue le changement à l’appel Node-RED (même contexte) |
+| Certain | Home Assistant attribue le changement à l’action (même contexte) |
 | Probable | Une action visait l’entité au même moment, sans preuve. Cas des commandes MQTT directes |
-| Pas d’action Node-RED observée | La carte interroge le journal : automatisation, utilisateur ou origine inconnue |
+| Pas d’action observée | La carte interroge le journal : utilisateur ou origine inconnue |
 
-Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audit des nœuds Action**, puis un déploiement.
+Pour Node-RED, le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audit des nœuds Action**, puis un déploiement.
 
 | Option | Rôle |
 | --- | --- |
@@ -60,7 +62,34 @@ Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audi
 | `max_lanes` | Nombre de lignes de la frise (8) |
 | `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
 
+## Automatisations, scripts et flux mixtes
+
+L’intégration suit chaque automatisation et chaque script. Chaque action donne un bilan, avec le déclencheur, les conditions, la branche suivie, les attentes, les scripts appelés en chemin et les changements obtenus. L’action apparaît en quelques secondes, même si l’automatisation attend ensuite une heure.
+
+Quand un moteur en lance un autre, le détail montre toute la chaîne, par exemple Node-RED, puis un script, puis une automatisation. Le lien n’est jamais deviné : il suit les contextes de Home Assistant.
+
+| De | Vers | Lien |
+| --- | --- | --- |
+| Node-RED (nœud Action) | Script ou automatisation appelés, ou automatisation déclenchée par le changement | Oui, si l’audit des nœuds Action est activé |
+| Automatisation ou script | Flux Node-RED lancé par un changement d’état ou un événement | Oui, avec la palette 0.7 ou supérieure |
+| L’un ou l’autre | L’autre, par un message MQTT ou un webhook | Non : ces messages ne portent pas de contexte. Les deux exécutions apparaissent séparément |
+
+Limites :
+
+- Une automatisation écrite en YAML sans `id`, ou avec `stored_traces: 0`, n’a pas de trace : seuls son déclencheur et ses actions sont enregistrés.
+- Une exécution arrêtée par ses conditions, ou qui ne fait aucune action, n’est pas enregistrée, sauf en cas d’erreur.
+- Dans une boucle, seuls les 20 derniers passages de chaque étape sont garantis.
+- Les données des actions et les modèles ne sont jamais conservés. Les messages d’erreur le sont, sans la valeur en cause.
+
+L’option **Suivre les automatisations et scripts Home Assistant** permet de désactiver ce suivi.
+
+## Historique
+
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+
+### Mise à niveau depuis 0.6
+
+Mettre à jour l’intégration et redémarrer. Les automatisations et scripts sont suivis à partir de ce moment. Mettre aussi à jour la palette, pour relier les automatisations aux flux Node-RED qu’elles lancent. La base est convertie au démarrage : le retour à 0.6 demande ensuite de supprimer `nodered2homeassistant.db`. Si MQTT est ajouté plus tard, recharger l’intégration.
 
 ### Mise à niveau depuis 0.5
 
@@ -105,7 +134,7 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.6 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.7 testée avec Home Assistant 2026.10.4, et version 0.6 avec Node-RED 5.0.12 et `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
 
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>

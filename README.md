@@ -2,11 +2,13 @@
 
 English | [Français](README.fr.md)
 
-Follow Node-RED routes, their MQTT outputs, home actions and problems from Home Assistant. The palette publishes the results over MQTT. The Home Assistant integration keeps them for 7 days by default and provides two cards that answer “why did this light turn on?”.
+Follow what acts on your home: Node-RED flows, Home Assistant automations and scripts, or any mix of them. The palette publishes the results of Node-RED over MQTT. The integration reads the automations and scripts by itself. It keeps everything for 7 days by default and provides two cards that answer “why did this light turn on?”.
 
 ![Node-RED flow card](docs/card.png)
 
 ## Installation
+
+For automations and scripts only, step 2 and step 5 are enough: neither MQTT nor Node-RED is needed.
 
 1. Connect Node-RED and the MQTT integration of Home Assistant to the same broker. Allow Node-RED to publish to `nodered_audit/v1/records` and Home Assistant to read this topic.
 2. In HACS, add [this repository](https://github.com/gillesvs/nodered2homeassistant) as a custom repository of type **Integration**, download it and restart Home Assistant. Then add **nodered2homeassistant** in **Devices & services**. To install by hand, copy `custom_components/nodered2homeassistant` to the `custom_components` folder of your configuration.
@@ -25,7 +27,7 @@ The cards and the palette are in French or English. The cards follow the languag
 `custom:nodered-audit-card` browses the whole history, whatever its size:
 
 - **Period**: 24 hours, 7 days, 30 days or two dates. Tap a bar of the chart to zoom in on that day, then on those hours.
-- **Filters**: event type, origin (MQTT, HTTP, Home Assistant, inject), flow, result and free search. Each choice shows how many events match.
+- **Filters**: engine (Node-RED, automations, scripts or mixed), event type, origin (MQTT, HTTP, Home Assistant, inject), flow, result and free search. Each choice shows how many events match.
 - **Calendar**: the “Calendar” view replaces the chart with a grid of days and two-hour slots. Tap a slot to list its events. Red slots contain a problem.
 - **Sequence**: tap an event to see how it unfolded, from its origin to the home, with the time of each step. The arrows move between runs of the same sequence.
 
@@ -35,21 +37,21 @@ The cards and the palette are in French or English. The cards follow the languag
 
 Options: `title`, `hours` (24, 168 or 720), `view` (`bars` or `calendar`), `flow` (flow shown at first) and `node_red_url`.
 
-The journal only contains the activity of Node-RED. To explain changes that come from elsewhere too, use the next card.
+The journal contains the activity of Node-RED, automations and scripts. To explain changes that come from elsewhere too, use the next card.
 
 ## Explain an entity
 
 `custom:nodered-flow-card` starts from an entity.
 
-The timeline shows when each entity was active and when Node-RED acted. Tap a row to isolate the entity. Tap an event to see its route: trigger, branches taken, waits, action and resulting change. Each state change carries a level of confidence:
+The timeline shows when each entity was active and when an action was made. Tap a row to isolate the entity. Tap an event to see its route: trigger, branches taken, waits, action and resulting change. Each state change carries a level of confidence:
 
 | Level | Meaning |
 | --- | --- |
-| Certain | Home Assistant attributes the change to the Node-RED call (same context) |
+| Certain | Home Assistant attributes the change to the action (same context) |
 | Likely | An action targeted the entity at the same moment, without proof. This is the case of direct MQTT commands |
-| No Node-RED action seen | The card asks the logbook: automation, user or unknown origin |
+| No action seen | The card asks the logbook: user or unknown origin |
 
-A certain link needs palette 0.4 or later, a new click on **Enable Action node audit**, then a deployment.
+For Node-RED, a certain link needs palette 0.4 or later, a new click on **Enable Action node audit**, then a deployment.
 
 | Option | Purpose |
 | --- | --- |
@@ -60,12 +62,34 @@ A certain link needs palette 0.4 or later, a new click on **Enable Action node a
 | `max_lanes` | Number of timeline rows (8) |
 | `tolerance` | Gap accepted for a likely link, in seconds (5) |
 
+## Automations, scripts and mixed flows
+
+The integration follows every automation and script. Each action gives one record, with its trigger, the conditions, the branch taken, the waits, the scripts called on the way and the changes it caused. The action appears within seconds, even when the automation then waits for an hour.
+
+When one engine starts another, the detail shows the whole chain, for example Node-RED, then a script, then an automation. The link is never guessed: it follows the contexts of Home Assistant.
+
+| From | To | Link |
+| --- | --- | --- |
+| Node-RED (Action node) | Script or automation called, or automation triggered by the change | Yes, with the Action node audit enabled |
+| Automation or script | Node-RED flow started by a state change or an event | Yes, with palette 0.7 or later |
+| Either | The other, through an MQTT message or a webhook | No: these messages carry no context. Both runs appear separately |
+
+Limits:
+
+- An automation written in YAML without an `id`, or with `stored_traces: 0`, has no trace: only its trigger and its actions are recorded.
+- A run stopped by its conditions, or that makes no action, is not recorded unless it fails.
+- In a loop, only the last 20 passes of each step are certain to be seen.
+- Action data and templates are never kept. Error messages are, without the value that caused them.
+
+The option **Follow Home Assistant automations and scripts** turns this off.
+
 ## History
 
 The options of the integration set how long records are kept, from 1 to 90 days. They are stored in `nodered2homeassistant.db`, next to your configuration, with a cap of 200,000 records. Home Assistant backups include this file: writes pause during the copy, then resume without loss. Removing the integration also deletes this history. Any user logged in to Home Assistant can read it.
 
 ## Upgrade
 
+- **From 0.6**: update the integration and restart. Automations and scripts are followed from then on. Update the palette too, to link automations to the Node-RED flows they start. The database is converted at startup: you cannot go back to 0.6 afterwards without deleting `nodered2homeassistant.db`. If you add MQTT later, reload the integration.
 - **From 0.5**: the npm package becomes `@gillevs/nodered2homeassistant`. In the Node-RED user directory (`/data` with Docker), run the commands below, then restart Node-RED. Your flows do not change: the node types are the same. The palette manager cannot do this swap, because it refuses to remove nodes that are in use.
 
   ```bash
@@ -100,7 +124,7 @@ Each route is limited to its origin and its last 63 steps. The details of the se
 
 ## Compatibility
 
-Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.6 was tested with Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 and Home Assistant 2026.10.4. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
+Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.7 was tested with Home Assistant 2026.10.4, and version 0.6 with Node-RED 5.0.12 and `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
 

@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "nodered2homeassistant",
-        "description": "Collecter les bilans publiés sur le courtier MQTT configuré."
+        "description": "Suivre les automatisations et scripts de Home Assistant, et les flux Node-RED reçus par le courtier MQTT s’il est configuré."
       }
     },
     "abort": {
@@ -13,12 +13,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "Historique",
+        "title": "Audit",
         "data": {
-          "retention_days": "Jours à conserver"
+          "retention_days": "Jours à conserver",
+          "home_assistant": "Suivre les automatisations et scripts Home Assistant"
         },
         "data_description": {
-          "retention_days": "Les bilans plus anciens sont supprimés toutes les heures."
+          "retention_days": "Les bilans plus anciens sont supprimés toutes les heures.",
+          "home_assistant": "Enregistre les actions de chaque automatisation ou script, avec le déclencheur, les conditions et les liens avec Node-RED."
         }
       }
     }

@@ -32,14 +32,18 @@ CREATE INDEX IF NOT EXISTS effects_at ON effects (at);
 """
 
 
-# Columns added in 0.5. Each one is a filter of the journal.
-FACETS = ("category", "kind", "flow")
+# Added in 0.5, then engine in 0.7. Each one is a filter of the journal.
+FACETS = ("category", "kind", "flow", "engine")
 RESULTS = {
     "problem": "stage IN ('error', 'timeout')",
     "confirmed": "context IN (SELECT context FROM effects)",
     "unconfirmed": "stage = 'returned' AND context IS NOT NULL AND context NOT IN (SELECT context FROM effects)",
 }
-OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action"}
+# Node-RED on one side of a proven link, an automation or a script on the other side.
+MIXED = """(EXISTS (SELECT 1 FROM records o WHERE o.run = records.parent AND (o.engine = 'nodered') <> (records.engine = 'nodered'))
+ OR EXISTS (SELECT 1 FROM records o WHERE o.parent = records.run AND (o.engine = 'nodered') <> (records.engine = 'nodered')))"""
+OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action", "event": "event"}
+MAX_CHAIN = 10
 
 
 def classify(row):
@@ -49,7 +53,8 @@ def classify(row):
     if domain == "homeassistant" and "." in row["entity"]:
         domain = row["entity"].partition(".")[0]
     kind = (row.get("trigger") or {}).get("kind")
-    flow = last.get("flowName")
+    # An automation is known by its own name, even when one of its scripts acts.
+    flow = (first if row.get("engine") else last).get("flowName")
     return (
         domain or OUTPUTS.get(row.get("outputType"), "other"),
         kind if isinstance(kind, str) else "other",
@@ -57,6 +62,13 @@ def classify(row):
         # Same start, same end, same action: runs of one sequence, whatever branch they took.
         "|".join((first["id"], last["id"], row["action"], row["entity"] or row.get("outputTopic") or "")),
     )
+
+
+def link(row):
+    """Return the engine, the context in which the row acts and the context that started it."""
+    if engine := row.get("engine"):
+        return engine, row["run"], row["parent"]
+    return "nodered", row.get("context"), (row.get("trigger") or {}).get("context")
 
 
 def _dump(row):
@@ -85,12 +97,27 @@ class AuditDatabase:
         self._upgrade()
 
     def _upgrade(self):
-        """Add the filter columns to a database created by 0.4."""
-        if self._db.execute("PRAGMA user_version").fetchone()[0] >= 1:
-            return
+        """Add the filter columns to a database created by 0.4, then the links to one created by 0.6."""
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            self._add_filters()
+        if version < 2:
+            self._add_links()
+
+    def _add_links(self):
         with self._db as db:
             db.execute("BEGIN")
-            for column in (*FACETS, "sequence"):
+            for column in ("engine", "run", "parent"):
+                db.execute(f"ALTER TABLE records ADD COLUMN {column} TEXT")
+            db.execute("UPDATE records SET engine = 'nodered', run = context")
+            db.execute("CREATE INDEX records_run ON records (run)")
+            db.execute("CREATE INDEX records_parent ON records (parent)")
+            db.execute("PRAGMA user_version = 2")
+
+    def _add_filters(self):
+        with self._db as db:
+            db.execute("BEGIN")
+            for column in ("category", "kind", "flow", "sequence"):
                 db.execute(f"ALTER TABLE records ADD COLUMN {column} TEXT")
             for record, data in db.execute("SELECT record, data FROM records").fetchall():
                 row = json.loads(data)
@@ -127,10 +154,12 @@ class AuditDatabase:
                         db.execute(
                             "DELETE FROM records WHERE attempt = ? AND stage = 'timeout'", (attempt,)
                         )
+                # A running automation first gives a partial record, then completes it.
+                conflict = "REPLACE" if row.get("engine") else "IGNORE"
                 added = db.execute(
-                    "INSERT OR IGNORE INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    f"INSERT OR {conflict} INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (row["record"], observed, attempt, row["stage"], row.get("outputTopic"),
-                     row.get("context"), _dump(row), *classify(row)),
+                     row.get("context"), _dump(row), *classify(row), *link(row)),
                 ).rowcount
                 if added:
                     db.executemany(
@@ -160,6 +189,50 @@ class AuditDatabase:
             found = self._db.execute("SELECT data FROM records WHERE record = ?", (record,)).fetchone()
             return self._complete([json.loads(found[0])])[0] if found else None
 
+    def chain(self, row):
+        """Follow the contexts of Home Assistant: what led to this row, oldest first, and what it started."""
+        with self._lock:
+            causes, seen, current = [], {row["record"]}, row
+            while len(causes) < MAX_CHAIN and (current := self._cause(current)) and current["record"] not in seen:
+                seen.add(current["record"])
+                causes.insert(0, current)
+            return causes, self._consequences(row)
+
+    def _linked(self, where, row, context):
+        found = self._db.execute(
+            f"SELECT data FROM records WHERE {where} AND record <> ? ORDER BY observed DESC LIMIT 100",
+            (context, row["record"]),
+        ).fetchall()
+        return self._complete([json.loads(data) for (data,) in found])
+
+    def _cause(self, row):
+        """The action that started this row, preferably one that changed the entity it waited for."""
+        _, run, parent = link(row)
+        if not parent:
+            return None
+        entity = (row.get("trigger") or {}).get("label")
+        # A script shares the context of its caller: do not take its own actions for the cause.
+        found = self._linked("run = ? AND engine = 'nodered'" if run == parent else "run = ?", row, parent)
+        return max(found, default=None, key=lambda r: (
+            any(e["entity"] == entity for e in r["effects"]), entity in r["entities"], bool(r.get("engine")), r["observed"],
+        ))
+
+    def _consequences(self, row):
+        """The first row of each run started by this one."""
+        engine, run, _ = link(row)
+        if not run:
+            return []
+        touched = {e["entity"] for e in row["effects"]} | set(row["entities"])
+        started = {}
+        for found in self._linked("parent = ?" if engine == "nodered" else "parent = ? AND run IS NOT parent", row, run):
+            other = link(found)[1]
+            label = (found.get("trigger") or {}).get("label")
+            # The actions of one run share its context: keep what comes from this one.
+            if engine != "nodered" and label not in touched and row["action"] != "automation.trigger":
+                continue
+            started[other or found["id"]] = found
+        return list(started.values())[::-1][:MAX_CHAIN]
+
     def _where(self, start, end, filters, skip=None):
         """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
@@ -180,7 +253,11 @@ class AuditDatabase:
             where.append(f"stage IN ({_marks(stages)})")
             args += stages
         for column in (*FACETS, "sequence"):
-            if column != skip and filters.get(column) is not None:
+            if column == skip:
+                continue
+            if column == "engine" and filters.get(column) == "mixed":
+                where.append(MIXED)
+            elif filters.get(column) is not None:
                 where.append(f"{column} = ?")
                 args.append(filters[column])
         if result := filters.get("result"):
@@ -224,6 +301,9 @@ class AuditDatabase:
                 facets[column] = dict(self._db.execute(
                     f"SELECT {column}, COUNT(*) FROM records WHERE {where} GROUP BY {column}", args
                 ).fetchall())
+            where, args = self._where(start, end, filters, skip="engine")
+            if mixed := self._db.execute(f"SELECT COUNT(*) FROM records WHERE {where} AND {MIXED}", args).fetchone()[0]:
+                facets["engine"]["mixed"] = mixed
             oldest = self._db.execute("SELECT MIN(observed) FROM records").fetchone()[0]
         return {"total": total, "problems": problems, "facets": facets, "oldest": oldest}
 

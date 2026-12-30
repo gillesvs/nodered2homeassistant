@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "nodered2homeassistant",
-        "description": "Collect audit records from the configured MQTT broker."
+        "description": "Follow the automations and scripts of Home Assistant, and the Node-RED flows received from the MQTT broker if one is configured."
       }
     },
     "abort": {
@@ -13,12 +13,14 @@
   "options": {
     "step": {
       "init": {
-        "title": "History",
+        "title": "Audit",
         "data": {
-          "retention_days": "Days to keep"
+          "retention_days": "Days to keep",
+          "home_assistant": "Follow Home Assistant automations and scripts"
         },
         "data_description": {
-          "retention_days": "Older results are deleted every hour."
+          "retention_days": "Older results are deleted every hour.",
+          "home_assistant": "Records what each automation or script does, with its trigger, its conditions and its links with Node-RED."
         }
       }
     }

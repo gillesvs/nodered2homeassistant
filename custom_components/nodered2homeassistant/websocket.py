@@ -14,7 +14,7 @@ from .hub import STAGES, async_get_hub
 def _compact(row):
     """Lists only need the ends of the route. The card asks for the full route on demand."""
     keep = ("record", "id", "started", "called", "observed", "stage", "action", "entity", "entities",
-            "effects", "trigger", "topic", "outputType", "outputTopic", "outputValue", "error")
+            "effects", "trigger", "topic", "engine", "outputType", "outputTopic", "outputValue", "error")
     path = row["path"]
     return {
         **{k: row[k] for k in keep if row.get(k) not in (None, "", [])},
@@ -36,6 +36,7 @@ FILTERS = {
     vol.Optional("category"): str,
     vol.Optional("kind"): str,
     vol.Optional("flow"): str,
+    vol.Optional("engine"): vol.In(("nodered", "automation", "script", "mixed")),
     vol.Optional("sequence"): str,
     vol.Optional("result"): vol.In(list(RESULTS)),
     vol.Optional("search"): vol.All(str, vol.Length(max=100)),
@@ -98,7 +99,8 @@ async def ws_record(hass, connection, msg):
     if row is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Record not found")
         return
-    connection.send_result(msg["id"], row)
+    causes, consequences = await hub.async_chain(row)
+    connection.send_result(msg["id"], {**row, "causes": causes, "consequences": [_compact(r) for r in consequences]})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
