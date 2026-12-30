@@ -7,6 +7,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .database import RESULTS, classify
 from .hub import STAGES, async_get_hub
 
 
@@ -18,23 +19,41 @@ def _compact(row):
     return {
         **{k: row[k] for k in keep if row.get(k) not in (None, "", [])},
         "first": path[0], "last": path[-1], "steps": len(path) + (row.get("omitted") or 0),
+        "sequence": classify(row)[3],
     }
 
 
 @callback
 def async_register(hass):
-    for command in (ws_records, ws_record, ws_subscribe):
+    for command in (ws_records, ws_summary, ws_record, ws_subscribe):
         websocket_api.async_register_command(hass, command)
+
+
+FILTERS = {
+    vol.Optional("entity"): str,
+    vol.Optional("topics"): vol.All([str], vol.Length(max=50)),
+    vol.Optional("stages"): [vol.In(STAGES)],
+    vol.Optional("category"): str,
+    vol.Optional("kind"): str,
+    vol.Optional("flow"): str,
+    vol.Optional("sequence"): str,
+    vol.Optional("result"): vol.In(list(RESULTS)),
+    vol.Optional("search"): vol.All(str, vol.Length(max=100)),
+    vol.Optional("search_entities"): vol.All([str], vol.Length(max=100)),
+}
+FILTER_NAMES = [str(key) for key in FILTERS]
+
+
+def _filters(msg):
+    return {name: msg[name] for name in FILTER_NAMES if name in msg}
 
 
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/records",
     vol.Required("start"): str,
     vol.Optional("end"): str,
-    vol.Optional("entity"): str,
-    vol.Optional("topics", default=list): vol.All([str], vol.Length(max=50)),
-    vol.Optional("stages", default=list): [vol.In(STAGES)],
     vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=2000)),
+    **FILTERS,
 })
 @websocket_api.async_response
 async def ws_records(hass, connection, msg):
@@ -47,10 +66,26 @@ async def ws_records(hass, connection, msg):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
     rows, truncated = await hub.async_search(
-        dt_util.as_utc(start).timestamp(), dt_util.as_utc(end).timestamp(),
-        msg.get("entity"), msg["topics"], msg["stages"], msg["limit"],
+        dt_util.as_utc(start).timestamp(), dt_util.as_utc(end).timestamp(), _filters(msg), msg["limit"]
     )
     connection.send_result(msg["id"], {"records": [_compact(row) for row in rows], "truncated": truncated})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/summary",
+    # Timestamps chosen by the card, which knows the time zone and the width of the chart.
+    vol.Required("edges"): vol.All([vol.Coerce(float)], vol.Length(min=2, max=200)),
+    **FILTERS,
+})
+@websocket_api.async_response
+async def ws_summary(hass, connection, msg):
+    if msg["edges"] != sorted(msg["edges"]):
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Edges must be sorted")
+        return
+    if (hub := async_get_hub(hass)) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
+        return
+    connection.send_result(msg["id"], await hub.async_summary(msg["edges"], _filters(msg)))
 
 
 @websocket_api.websocket_command({

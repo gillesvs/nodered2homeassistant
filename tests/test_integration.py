@@ -226,3 +226,88 @@ async def test_removing_the_integration_deletes_its_files(hass, entry):
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert [p.name for p in path.parent.glob("*.db*")] == [other.name]
+
+
+def flow_row(kind="mqtt", flow="Éclairage", **extra):
+    first = {"id": f"in-{kind}", "flow": "f", "flowName": flow, "type": "x", "name": "Début"}
+    return row(trigger={"kind": kind, "label": "déclencheur"},
+               path=[first, {**first, "id": f"out-{kind}", "name": "Fin"}], **extra)
+
+
+async def summary(client, edges, **extra):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/summary", "edges": edges, **extra})
+    answer = await client.receive_json()
+    assert answer["success"], answer
+    return answer["result"]
+
+
+async def test_journal_filters_and_counts(hass, entry, hass_ws_client):
+    now = dt_util.utcnow()
+    at = lambda hours: (now - timedelta(hours=hours)).isoformat()  # noqa: E731
+    proven = Context(user_id="node-red")
+    hass.states.async_set("light.salon", "on", context=proven)
+    await send(
+        hass,
+        flow_row(context=proven.id, observed=at(1)),
+        flow_row(context="nothing-changed", observed=at(1)),
+        flow_row(kind="http", flow="Sécurité", action="alarm_control_panel.alarm_trigger",
+                 entity="alarm_control_panel.maison", observed=at(3)),
+        flow_row(kind="http", flow="Sécurité", action="", entity="", outputType="mqtt out",
+                 outputTopic="z2m/100%/set", stage="timeout", observed=at(3)),
+    )
+    client = await hass_ws_client(hass)
+
+    async def count(**extra):
+        return len((await query(client, **extra))["records"])
+
+    assert await count(category="light") == 2
+    assert await count(category="mqtt") == 1
+    assert await count(kind="http") == 2
+    assert await count(flow="Éclairage", kind="mqtt") == 2
+    assert await count(result="problem") == 1
+    assert await count(result="confirmed") == 1
+    assert await count(result="unconfirmed") == 1
+    # Accents, LIKE wildcards and friendly names resolved by the card.
+    assert await count(search="sécurité") == 2
+    assert await count(search="100%") == 1
+    assert await count(search="1%0") == 0
+    assert await count(search="Lampe du salon", search_entities=["light.salon"]) == 2
+
+    base = now.timestamp()
+    edges = [base - 4 * 3600, base - 2 * 3600, base]
+    result = await summary(client, edges)
+    assert result["total"] == [2, 2] and result["problems"] == [1, 0]
+    assert result["facets"]["category"] == {"light": 2, "alarm_control_panel": 1, "mqtt": 1}
+    # A filter keeps its own alternatives, and narrows the others.
+    result = await summary(client, edges, kind="http")
+    assert result["total"] == [2, 0]
+    assert result["facets"]["kind"] == {"mqtt": 2, "http": 2}
+    assert result["facets"]["flow"] == {"Sécurité": 2}
+
+
+async def test_runs_of_one_sequence(hass, entry, hass_ws_client):
+    await send(hass, flow_row(), flow_row(), flow_row(kind="ha"))
+    client = await hass_ws_client(hass)
+    rows = (await query(client, kind="mqtt"))["records"]
+    assert rows[0]["sequence"] == rows[1]["sequence"]
+    assert len((await query(client, sequence=rows[0]["sequence"]))["records"]) == 2
+
+
+async def test_upgrades_a_database_of_version_0_4(hass, mqtt_mock, hass_ws_client):
+    from custom_components.nodered2homeassistant.database import SCHEMA
+
+    old = flow_row(observed=dt_util.utcnow().isoformat())
+    with sqlite3.connect(hub_module.DATABASE) as db:
+        db.executescript(SCHEMA)
+        db.execute("INSERT INTO records VALUES (?, ?, NULL, 'returned', NULL, NULL, ?)",
+                   (old["record"], dt_util.utcnow().timestamp(), json.dumps(old)))
+    db.close()
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="nodered_audit")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client(hass)
+    assert len((await query(client, flow="Éclairage", search="déclencheur"))["records"]) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert len((await query(client, category="light"))["records"]) == 1
+    await hass.config_entries.async_unload(entry.entry_id)
