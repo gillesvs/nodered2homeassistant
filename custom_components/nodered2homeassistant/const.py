@@ -1,0 +1,12 @@
+"""Constants for Node-RED Flow Audit."""
+
+DOMAIN = "nodered2homeassistant"
+TOPIC = "nodered_audit/v1/records"
+DATABASE = "nodered2homeassistant.db"
+CARD_URL = f"/{DOMAIN}/nodered-flow-card.js"
+
+CONF_RETENTION = "retention_days"
+DEFAULT_RETENTION = 7
+
+# Safety net for the disk, whatever the retention.
+MAX_RECORDS = 200_000

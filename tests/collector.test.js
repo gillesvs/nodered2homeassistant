@@ -11,6 +11,7 @@ function harness(config = {}) {
     const types = {};
     const records = [];
     const nodes = {
+        flow: { id: "flow", type: "tab", label: "Éclairage" },
         source: { id: "source", type: "mqtt in", z: "flow" },
         mqtt: { id: "mqtt", type: "mqtt out", topic: "devices/light", z: "flow" },
         action: { id: "action", type: "api-call-service", z: "flow" }
@@ -47,7 +48,7 @@ function harness(config = {}) {
     function finish(msg, error, dest = destination) {
         hooks.onComplete({ node: dest, msg, error });
     }
-    return { receive, finish, records, mqtt: { id: "mqtt", node: nodes.mqtt } };
+    return { receive, finish, records, hooks, nodes, mqtt: { id: "mqtt", node: nodes.mqtt } };
 }
 
 test("parallel attempts retain their own paths, targets and completion", () => {
@@ -104,6 +105,8 @@ test("bulk setup preserves user outputs, skips conflicts and is repeatable", () 
         { type: "api-call-service", version: 7, outputProperties: [saved] },
         { type: "api-call-service", version: 7, outputProperties: [conflict] },
         { type: "api-call-service", version: 1 },
+        { type: "api-call-service", version: 7, outputProperties: [{ ...saved, property: "_haFlowAuditCall", valueType: "jsonata",
+            value: '($c := $outputData("data"); {"domain": $c.domain, "service": $c.service, "target": $c.target, "entity_id": $c.data.entity_id})' }] },
         { type: "function" }
     ];
     let command;
@@ -126,4 +129,40 @@ test("bulk setup preserves user outputs, skips conflicts and is repeatable", () 
     assert.equal(nodes[0].outputProperties[1].property, "_haFlowAuditCall");
     assert.deepEqual(nodes[1].outputProperties, [conflict]);
     assert.equal(nodes[2].outputProperties, undefined);
+    // The expression of version 0.3 is upgraded in place.
+    assert.equal(nodes[3].outputProperties.length, 1);
+    assert.match(nodes[3].outputProperties[0].value, /context/);
+});
+
+test("a node that builds a new message keeps its route and origin", async () => {
+    const { hooks, nodes, records, finish, mqtt } = harness({ scope: "outputs", values: true });
+    nodes.fn = { id: "fn", type: "function", z: "flow", wires: [[], ["mqtt"]] };
+    const fn = { id: "fn", node: nodes.fn };
+    const event = { source: { id: "source", node: nodes.source, port: 0 }, destination: fn,
+        msg: { _msgid: "m", topic: "z2m/couloir", payload: { occupancy: true, api_key: "hidden" } } };
+    hooks.preDeliver(event);
+    // Node-RED delivers each message in its own setImmediate.
+    await new Promise(resolve => setImmediate(async () => {
+        hooks.onReceive(event);
+        await new Promise(r => setTimeout(r, 5));
+        const sent = { source: { id: "fn", node: nodes.fn, port: 1 }, destination: mqtt, msg: { payload: "ON" } };
+        hooks.onSend([sent]);
+        hooks.preDeliver(sent);
+        hooks.onReceive(sent);
+        finish(sent.msg, undefined, mqtt);
+        resolve();
+    }));
+    const [row] = records;
+    assert.deepEqual(row.path.map(step => step.id), ["source", "fn", "mqtt"]);
+    assert.deepEqual([row.path[1].port, row.path[1].rebuilt, row.path[0].flowName], [1, true, "Éclairage"]);
+    assert.deepEqual(row.trigger, { kind: "mqtt", label: "z2m/couloir", value: "occupancy: true" });
+    assert.equal(row.outputValue, "ON");
+    assert.doesNotMatch(JSON.stringify(row), /hidden|api_key/);
+});
+
+test("values stay out of the records unless they are asked for", () => {
+    const { receive, finish, records, mqtt } = harness({ scope: "outputs" });
+    finish(receive({ payload: "private" }, mqtt), undefined, mqtt);
+    assert.deepEqual(records[0].trigger, { kind: "mqtt", label: "zigbee/button" });
+    assert.doesNotMatch(JSON.stringify(records), /private/);
 });

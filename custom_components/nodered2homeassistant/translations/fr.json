@@ -1,0 +1,26 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Audit des flux Node-RED",
+        "description": "Collecter les bilans publiés sur le courtier MQTT configuré."
+      }
+    },
+    "abort": {
+      "already_configured": "Déjà configuré."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Historique",
+        "data": {
+          "retention_days": "Jours à conserver"
+        },
+        "data_description": {
+          "retention_days": "Les bilans plus anciens sont supprimés toutes les heures."
+        }
+      }
+    }
+  }
+}

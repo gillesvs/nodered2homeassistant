@@ -1,1 +1,26 @@
-{"config":{"step":{"user":{"title":"Node-RED Flow Audit","description":"Collect audit records from the configured MQTT broker."}},"abort":{"already_configured":"Already configured."}}}
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Node-RED Flow Audit",
+        "description": "Collect audit records from the configured MQTT broker."
+      }
+    },
+    "abort": {
+      "already_configured": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "History",
+        "data": {
+          "retention_days": "Days to keep"
+        },
+        "data_description": {
+          "retention_days": "Older results are deleted every hour."
+        }
+      }
+    }
+  }
+}

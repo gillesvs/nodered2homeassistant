@@ -1,22 +1,89 @@
+const { AsyncLocalStorage } = require("node:async_hooks");
 const { randomUUID } = require("node:crypto");
+
+// Nodes that act outside Node-RED. They always get their own result.
+const OUTPUTS = new Set(["api-call-service", "ha-api", "ha-fire-event", "mqtt out", "http request"]);
+const MAX_STEPS = 64;
+const SENSITIVE = /pass|pwd|token|secret|key|code|pin|auth|credential/i;
+
+// Keep only short scalars. Never keep a field or a topic that may hold a credential.
+function summarize(value, label = "") {
+    if (typeof value === "string" && value.length <= 8192 && /^\s*\{/.test(value)) {
+        try { value = JSON.parse(value); } catch { /* Plain text. */ }
+    }
+    if (typeof value === "boolean" || Number.isFinite(value)) value = String(value);
+    if (typeof value === "string") return SENSITIVE.test(label) ? undefined : value.slice(0, 64);
+    if (!value || typeof value !== "object" || Array.isArray(value) || Buffer.isBuffer(value)) return undefined;
+    const fields = Object.entries(value)
+        .filter(([k, v]) => !SENSITIVE.test(k) && (typeof v === "string" || typeof v === "boolean" || Number.isFinite(v)))
+        .slice(0, 6).map(([k, v]) => k.slice(0, 32) + ": " + String(v).slice(0, 32));
+    return fields.length ? fields.join(", ") : undefined;
+}
+
+// Describe what started the route, in terms a person can recognise.
+function describeTrigger(origin, msg, values) {
+    const trigger = { kind: "other", label: origin.name };
+    if (origin.type === "mqtt in") {
+        trigger.kind = "mqtt";
+        trigger.label = String(msg.topic || "");
+        if (values) trigger.value = summarize(msg.payload, trigger.label);
+    } else if (origin.type === "http in") {
+        // The route pattern keeps ":token" instead of the real value. Never keep the query string.
+        trigger.kind = "http";
+        trigger.label = [msg.req?.method, msg.req?.route?.path].filter(Boolean).join(" ") || origin.name;
+        if (values) trigger.value = summarize(msg.payload, trigger.label);
+    } else if (origin.type === "inject") {
+        trigger.kind = "inject";
+    } else {
+        const entity = [msg.data?.entity_id, msg.topic].find(id => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id));
+        if (entity) {
+            trigger.kind = "ha";
+            trigger.label = entity;
+            if (values) {
+                trigger.value = summarize(msg.data?.new_state?.state ?? msg.payload, entity);
+                trigger.previous = summarize(msg.data?.old_state?.state, entity);
+            }
+        }
+    }
+    trigger.label = trigger.label.slice(0, 256);
+    return trigger;
+}
 
 module.exports = function (RED) {
     const collectors = new Set();
     const attempts = new WeakMap();
+    // Which node is running, and for which route. Lets a node that builds a new message keep its route.
+    const running = new AsyncLocalStorage();
 
     // Build the reverse wire graph once per deployment. For dynamic routing,
     // retain the path conservatively because the runtime can cross tab boundaries.
     let upstream;
+    let labels;
     function rebuild() {
         upstream = undefined;
+        labels = undefined;
+    }
+    function flowName(id) {
+        if (!labels) {
+            labels = new Map();
+            const subflows = [];
+            RED.nodes.eachNode(node => {
+                if (node.type === "tab" || node.type === "subflow") labels.set(node.id, node.label || node.name || "");
+                else if (node.type?.startsWith("subflow:")) subflows.push(node);
+            });
+            for (const node of subflows) labels.set(node.id, node.name || labels.get(node.type.slice(8)) || "");
+        }
+        return String(labels.get(id) || "").slice(0, 120);
     }
     function relevant(id) {
         if (upstream === undefined) {
             const parents = new Map();
             const todo = [];
             let dynamic = false;
+            const outputs = collector()?.scope === "outputs";
             RED.nodes.eachNode(node => {
-                if (node.type === "api-call-service" || node.type === "ha-flow-audit") todo.push(node.id);
+                if (node.type === "api-call-service" || node.type === "ha-flow-audit" ||
+                    (outputs && OUTPUTS.has(node.type))) todo.push(node.id);
                 if (/^(link |subflow|catch$|complete$)/.test(node.type)) dynamic = true;
                 for (const port of node.wires || []) {
                     for (const dest of port) {
@@ -39,12 +106,15 @@ module.exports = function (RED) {
     const auditTopic = "nodered_audit/v1/records";
     const waiting = new Map();
     function collector() { return collectors.values().next().value; }
-    function isTransport(msg) { return msg._haAuditTransport || msg.topic === auditTopic; }
+    // The Home Assistant sensor changes after each record. Following it would loop.
+    function isTransport(msg) {
+        return msg._haAuditTransport || msg.topic === auditTopic || msg.topic === "sensor.node_red_audit";
+    }
 
     function describe(id) {
         const node = RED.nodes.getNode(id);
         return {
-            id, flow: node?.z || "", type: node?.type || "unknown",
+            id, flow: node?.z || "", flowName: flowName(node?.z), type: node?.type || "unknown",
             name: String(node?.name || node?.type || id).slice(0, 120)
         };
     }
@@ -68,13 +138,28 @@ module.exports = function (RED) {
             trace = {
                 id: msg._msgid || randomUUID(), started: new Date().toISOString(), origin,
                 topic: origin.type === "mqtt in" ? String(msg.topic || "").slice(0, 256) : "",
+                trigger: describeTrigger(origin, msg, active?.values),
                 path: [origin], omitted: 0
             };
         }
-        const path = [...trace.path, describe(destination.id)];
-        const overflow = path.length > 64;
-        if (overflow) path.splice(1, 1);
-        event.msg = { ...msg, _haFlowAudit: { ...trace, path, omitted: trace.omitted + Number(overflow) } };
+        const path = [...trace.path];
+        // Messages can reappear elsewhere (link call, Catch). Show the node that really sent them.
+        if (path.at(-1).id !== source.id) path.push(describe(source.id));
+        path.push({ ...describe(destination.id), at: Date.now() - Date.parse(trace.started) });
+        if (source.node?.wires?.length > 1) {
+            const step = { ...path.at(-2), port: source.port };
+            const rule = active?.values && source.node.type === "switch" && source.node.rules?.[source.port];
+            if (rule) {
+                step.rule = [source.node.property, rule.t, rule.v, rule.v2]
+                    .filter(part => ["string", "number", "boolean"].includes(typeof part) && part !== "")
+                    .join(" ").slice(0, 80);
+                if (SENSITIVE.test(step.rule)) delete step.rule;
+            }
+            path[path.length - 2] = step;
+        }
+        const overflow = Math.max(0, path.length - MAX_STEPS);
+        path.splice(1, overflow);
+        event.msg = { ...msg, _haFlowAudit: { ...trace, path, omitted: trace.omitted + overflow } };
     });
 
     function publish(trace, attempt, stage, details = {}) {
@@ -84,7 +169,7 @@ module.exports = function (RED) {
         });
         // A single publisher avoids duplicate records if a collector is copied.
         const collector = collectors.values().next().value;
-        collector?.send({ _haAuditTransport: true, topic: "nodered_audit/v1/records", qos: 1, retain: false, payload });
+        collector?.send({ _haAuditTransport: true, topic: auditTopic, qos: 1, retain: false, payload });
     }
 
     function stopTimer(pending) {
@@ -93,7 +178,16 @@ module.exports = function (RED) {
     }
 
     RED.hooks.add("onSend.ha-flow-audit", events => {
-        for (const { msg, source } of events) {
+        const current = running.getStore();
+        for (const event of events) {
+            const { source } = event;
+            // A Function that returns a new object drops our properties. Continue its own route.
+            if (current && !event.msg._haFlowAudit && !isTransport(event.msg) && source.id === current.nodeId) {
+                const path = [...current.trace.path];
+                path[path.length - 1] = { ...path.at(-1), rebuilt: true };
+                event.msg = { ...event.msg, _haFlowAudit: { ...current.trace, path }, _haAuditHop: current.hop };
+            }
+            const { msg } = event;
             const pending = waiting.get(msg._haAuditHop);
             if (pending && source.id === pending.nodeId && !pending.endpoint) {
                 pending.forwarded = true;
@@ -104,22 +198,28 @@ module.exports = function (RED) {
 
     RED.hooks.add("onReceive.ha-flow-audit", ({ destination, msg }) => {
         const owner = collector();
-        if (!owner || isTransport(msg)) return;
         const node = destination.node;
-        const ha = node.type === "api-call-service";
-        if (!ha && owner.scope !== "full") return;
+        const follow = hop => running.enterWith(msg._haFlowAudit && !isTransport(msg)
+            ? { nodeId: node.id, trace: msg._haFlowAudit, hop } : undefined);
+        follow();
+        if (!owner || isTransport(msg)) return;
+        const output = OUTPUTS.has(node.type);
+        if (node.type !== "api-call-service" && owner.scope !== "full" && !(output && owner.scope === "outputs")) return;
         if (node.type.startsWith("ha-flow-audit")) return;
         const origin = describe(node.id);
         const trace = msg._haFlowAudit || {
             id: msg._msgid || randomUUID(), started: new Date().toISOString(),
-            origin, topic: "", path: [origin], omitted: 0
+            origin, topic: "", trigger: { kind: "other", label: origin.name }, path: [origin], omitted: 0
         };
         const attempt = randomUUID();
         const outputTopic = node.type === "mqtt out" ? String(node.topic || msg.topic || "").slice(0, 256) : "";
         if (outputTopic === auditTopic) return;
-        const pending = { attempt, trace, owner, nodeId: node.id, endpoint: ha || node.type === "mqtt out",
-            details: { outputType: node.type, outputTopic }, previousCall: msg._haFlowAuditCall };
+        const pending = { attempt, trace, owner, nodeId: node.id, endpoint: output,
+            details: { called: new Date().toISOString(), outputType: node.type, outputTopic },
+            previousCall: msg._haFlowAuditCall };
+        if (owner.values && node.type === "mqtt out") pending.details.outputValue = summarize(msg.payload, outputTopic);
         msg._haAuditHop = attempt;
+        follow(attempt);
         attempts.set(msg, pending);
         waiting.set(attempt, pending);
         pending.timer = setTimeout(() => {
@@ -157,14 +257,15 @@ module.exports = function (RED) {
             }
         }
         publish(trace, attempt, "returned", {
-            ...details, action: call.domain + "." + call.service, target,
+            ...details, context: typeof call.context === "string" ? call.context : undefined, action: call.domain + "." + call.service, target,
             entity: Object.values(target).flat().join(", ")
         });
     });
 
     RED.nodes.registerType("ha-flow-audit-collector", function (config) {
         RED.nodes.createNode(this, config);
-        this.scope = config.scope === "full" ? "full" : "ha";
+        this.scope = ["full", "outputs"].includes(config.scope) ? config.scope : "ha";
+        this.values = config.values === true;
         this.results = config.results === "errors" ? "errors" : "all";
         const seconds = Number(config.timeout);
         this.timeoutMs = Number.isFinite(seconds) && seconds >= 1 && seconds <= 86400 ? seconds * 1000 : 30000;
@@ -182,6 +283,7 @@ module.exports = function (RED) {
 
     RED.nodes.registerType("ha-flow-audit", function (config) {
         RED.nodes.createNode(this, config);
+        rebuild();
         this.on("input", (msg, send, done) => {
             if (!msg._haFlowAudit) return done(new Error("Missing message route"));
             const resolve = (value) => {
@@ -190,7 +292,7 @@ module.exports = function (RED) {
                 return typeof result === "string" ? result : "";
             };
             send({
-                _haAuditTransport: true, topic: "nodered_audit/v1/records", qos: 1, retain: false,
+                _haAuditTransport: true, topic: auditTopic, qos: 1, retain: false,
                 payload: JSON.stringify({
                     ...msg._haFlowAudit, record: randomUUID(),
                     observed: new Date().toISOString(), action: resolve(config.action),
