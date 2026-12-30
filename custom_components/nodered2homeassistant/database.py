@@ -237,7 +237,8 @@ class AuditDatabase:
         """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
         entity, topics = filters.get("entity"), filters.get("topics") or ()
-        if entity or topics:
+        domain = filters.get("domain")
+        if entity or domain or topics:
             either = []
             if entity:
                 either += [
@@ -245,6 +246,12 @@ class AuditDatabase:
                     "context IN (SELECT context FROM effects WHERE entity = ?)",
                 ]
                 args += [entity, entity]
+            if domain:
+                either += [
+                    "record IN (SELECT record FROM targets WHERE entity GLOB ?)",
+                    "context IN (SELECT context FROM effects WHERE entity GLOB ?)",
+                ]
+                args += [f"{domain}.*"] * 2
             if topics:
                 either.append(f"topic IN ({_marks(topics)})")
                 args += topics
@@ -283,6 +290,23 @@ class AuditDatabase:
                 (*args, limit + 1),
             ).fetchall()
             return self._complete([json.loads(data) for (data,) in found[:limit]]), len(found) > limit
+
+    def entities(self, start, end):
+        """Count the records of each entity, and of each MQTT topic."""
+        period = "observed BETWEEN ? AND ?"
+        with self._lock:
+            entities = self._db.execute(
+                "SELECT entity, COUNT(*) FROM ("
+                f"SELECT entity, record FROM records JOIN targets USING (record) WHERE {period} "
+                f"UNION SELECT entity, record FROM records JOIN effects USING (context) WHERE {period}"
+                ") GROUP BY entity",
+                (start, end, start, end),
+            ).fetchall()
+            topics = self._db.execute(
+                f"SELECT topic, COUNT(*) FROM records WHERE {period} AND category = 'mqtt' AND topic <> '' GROUP BY topic",
+                (start, end),
+            ).fetchall()
+        return {"entities": dict(entities), "topics": dict(topics)}
 
     def summary(self, edges, filters):
         """Count results between consecutive edges, and what each filter value would give."""

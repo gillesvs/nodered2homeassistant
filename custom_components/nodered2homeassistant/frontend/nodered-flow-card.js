@@ -205,6 +205,27 @@ export const ENGLISH = {
     "action": "action",
     "Lancer {0}": "Run {0}",
     "Moteur": "Engine",
+    "Famille": "Family",
+    "Famille affichée (vide : toutes)": "Family shown (empty: all)",
+    "Toutes : nom, pièce…": "All: name, room…",
+    "aucune action": "no action",
+    "Aucune entité ne correspond.": "No entity matches.",
+    "{0} autres : précisez la recherche.": "{0} more: refine the search.",
+    "Capteurs": "Sensors",
+    "Détecteurs": "Binary sensors",
+    "Boutons": "Buttons",
+    "Réglages numériques": "Numbers",
+    "Listes de choix": "Selects",
+    "Entrées numériques": "Input numbers",
+    "Entrées à choix": "Input selects",
+    "Entrées de texte": "Input texts",
+    "Entrées de date": "Input dates",
+    "Boutons virtuels": "Input buttons",
+    "Minuteurs": "Timers",
+    "Compteurs": "Counters",
+    "Groupes": "Groups",
+    "Humidificateurs": "Humidifiers",
+    "Personnes": "People",
     "Automatisation": "Automation",
     "Script": "Script",
     "Node-RED": "Node-RED",
@@ -315,13 +336,25 @@ export function activePeriods(history, start, end) {
     return periods;
 }
 
+const isEntity = id => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
+export const familyOf = id => isEntity(id) ? id.split(".")[0] : "mqtt";
+const plain = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Choices that contain every typed word, in any order, without accents. The most active ones come first. */
+export function matching(choices, typed) {
+    const words = plain(typed).split(/\s+/).filter(Boolean);
+    return choices.filter(({ id, name }) => { const text = plain(`${name} ${id}`); return words.every(word => text.includes(word)); })
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
 /** The busiest entities and MQTT topics of the period. */
-export function lanes(records, max) {
+export function lanes(records, max, domain) {
     const found = new Map();
     for (const record of records) {
         const keys = new Set([...(record.entities || []), ...(record.effects || []).map(e => e.entity)]);
         const list = keys.size ? [...keys].map(id => ["entity", id]) : record.outputTopic ? [["topic", record.outputTopic]] : [];
         for (const [kind, id] of list) {
+            if (domain && domain !== "mqtt" && familyOf(id) !== domain) continue;
             const lane = found.get(id) || { kind, id, records: [] };
             lane.records.push(record);
             found.set(id, lane);
@@ -431,6 +464,16 @@ h3 { font-size: 16px; font-weight: 500; line-height: 1.35; margin: 0; overflow-w
 .periods button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color, #fff); border-radius: 7px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0 8px; font-size: 14px; }
 select { flex: 1 1 180px; min-width: 0; min-height: 40px; padding: 0 8px; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 8px; }
+.search { position: relative; }
+.search input { padding-right: 44px; }
+.search .clear { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; text-align: center; font-size: 20px; color: var(--secondary-text-color); }
+[hidden] { display: none !important; }
+.options { grid-column: 1 / -1; max-height: 308px; overflow-y: auto; border: 1px solid var(--divider-color); border-radius: 8px; }
+.options button { display: flex; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; align-items: center; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; }
+.options button.at, .options button:hover { background: var(--secondary-background-color); }
+.options small { display: block; font-size: 12px; color: var(--secondary-text-color); }
+.options .count { flex: none; font-size: 12px; color: var(--secondary-text-color); }
+.options .note { margin: 0; padding: 8px 12px; }
 label.check { display: flex; gap: 8px; align-items: center; min-height: 40px; cursor: pointer; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary-color); }
 .note { font-size: 14px; line-height: 1.45; color: var(--secondary-text-color); margin: 8px 0 0; }
@@ -547,6 +590,7 @@ class NodeRedFlowCard extends HTMLElement {
         return {
             schema: [
                 { name: "title", selector: { text: {} } },
+                { name: "family", selector: { select: { mode: "dropdown", options: Object.entries(FAMILIES).map(([value, label]) => ({ value, label: t(label) })) } } },
                 { name: "entity", selector: { entity: {} } },
                 { name: "hours", selector: { select: { mode: "dropdown", options: PERIODS.map(([value, label]) => ({ value: String(value), label: t(label) })) } } },
                 { name: "max_lanes", selector: { number: { min: 1, max: 20, mode: "box" } } },
@@ -554,7 +598,7 @@ class NodeRedFlowCard extends HTMLElement {
                 { name: "topics", selector: { object: {} } },
             ],
             computeLabel: field => ({
-                title: t("Titre"), entity: t("Entité à expliquer (vide : toutes)"), hours: t("Période affichée"),
+                title: t("Titre"), family: t("Famille affichée (vide : toutes)"), entity: t("Entité à expliquer (vide : toutes)"), hours: t("Période affichée"),
                 max_lanes: t("Nombre de lignes"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité"),
             })[field.name],
             computeHelper: field => ({
@@ -575,6 +619,8 @@ class NodeRedFlowCard extends HTMLElement {
         this._config = { max_lanes: 8, tolerance: 5, ...config };
         this._hours = Number(config.hours) || 24;
         this._focus = config.entity || "";
+        this._family = config.family || "";
+        this._typed = undefined;
         this._problems = false;
         this._selected = undefined;
         this._shown = BATCH;
@@ -617,21 +663,33 @@ class NodeRedFlowCard extends HTMLElement {
         const end = now / 1000;
         const start = end - this._hours * 3600;
         const topics = this._config.topics?.[this._focus] || [];
-        const isTopic = this._focus && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(this._focus);
+        const isTopic = this._focus && !isEntity(this._focus);
         try {
             const query = { type: `${DOMAIN}/records`, start: new Date(start * 1000).toISOString(), limit: 2000 };
             if (isTopic) query.topics = [this._focus];
             else if (this._focus) Object.assign(query, { entity: this._focus, topics });
+            else if (this._family === "mqtt") query.category = "mqtt";
+            else if (this._family) {
+                query.domain = this._family;
+                query.topics = Object.entries(this._config.topics || {}).filter(([id]) => familyOf(id) === this._family).flatMap(([, list]) => list).slice(0, 50);
+            }
             if (this._problems) query.stages = ["error", "timeout"];
-            const { records, truncated } = await this._hass.callWS(query);
+            const [{ records, truncated }, known] = await Promise.all([
+                this._hass.callWS(query), this._hass.callWS({ type: `${DOMAIN}/entities`, start: query.start }),
+            ]);
             if (this._request !== request) return;
+            this._known = new Map(Object.entries(known.entities));
+            for (const [topic, count] of Object.entries(known.topics)) {
+                const id = this._entityOf(topic) || topic;
+                this._known.set(id, (this._known.get(id) || 0) + count);
+            }
             for (const record of records) {
                 const entity = !record.entities?.length && this._entityOf(record.outputTopic);
                 if (entity) record.entities = [entity];
             }
             const found = this._focus
                 ? [{ kind: isTopic ? "topic" : "entity", id: this._focus, records }]
-                : lanes(records, this._config.max_lanes);
+                : lanes(records, this._config.max_lanes, this._family);
             const ids = found.filter(lane => lane.kind === "entity").map(lane => lane.id);
             const history = ids.length ? await this._hass.callWS({
                 type: "history/history_during_period", start_time: query.start, end_time: new Date(now).toISOString(),
@@ -653,7 +711,6 @@ class NodeRedFlowCard extends HTMLElement {
                 ...changes.map(change => ({ key: `c${change.at}`, at: change.at, change, record: change.record })),
                 ...records.filter(r => !used.has(r.record)).map(r => ({ key: r.record, at: seconds(r.observed), record: r })),
             ].sort((a, b) => b.at - a.at);
-            if (!this._focus) this._choices = lanes(records, 200).map(lane => lane.id);
             this._data = { start, end, truncated, lanes: found, history, items };
             this._error = undefined;
         } catch (error) {
@@ -746,20 +803,96 @@ class NodeRedFlowCard extends HTMLElement {
 
     _header() {
         const set = change => () => { Object.assign(this, { _selected: undefined, _shown: BATCH }, change); this._load(); };
-        const choices = [...new Set([this._config.entity, this._focus, ...(this._choices || [])].filter(Boolean))]
-            .map(id => [id, this._name(id)]).sort((a, b) => a[1].localeCompare(b[1]));
-        const select = h("select", { "aria-label": t("Entité ou topic"), "data-key": "select", onchange: e => set({ _focus: e.target.value })() },
-            h("option", { value: "" }, t("Toutes les entités")),
-            choices.map(([id, name]) => h("option", { value: id, selected: id === this._focus }, name)));
+        const counts = {};
+        for (const id of this._known?.keys() || []) counts[familyOf(id)] = (counts[familyOf(id)] || 0) + 1;
+        if (this._family) counts[this._family] ??= 0;
+        const families = Object.entries(counts).map(([id, count]) => [id, t(FAMILIES[id]) || id, count]).sort((a, b) => a[1].localeCompare(b[1]));
+        const choose = e => {
+            const _family = e.target.value;
+            // Keep the entity only when it belongs to the chosen family.
+            set({ _family, _typed: undefined, _focus: _family && this._focus && familyOf(this._focus) !== _family ? "" : this._focus })();
+        };
         return h("div", {},
             h("div", { class: "top" },
                 h("h2", {}, this._config.title || t("Pourquoi c’est arrivé")),
                 h("div", { class: "periods", role: "group", "aria-label": t("Période") }, PERIODS.map(([hours, label]) =>
                     h("button", { "data-key": `p${hours}`, "aria-pressed": String(hours === this._hours), onclick: set({ _hours: hours }) }, t(label))))),
-            h("div", { class: "filters" }, select,
+            h("div", { class: "fields" },
+                h("label", {}, t("Famille"), h("select", { "data-key": "family", class: this._family ? "set" : "", onchange: choose },
+                    h("option", { value: "" }, t("Toutes")),
+                    families.map(([id, name, count]) => h("option", { value: id, selected: id === this._family }, `${name} (${count})`)))),
+                this._picker()),
+            h("div", { class: "filters" },
                 h("label", { class: "check" },
                     h("input", { type: "checkbox", "data-key": "problems", checked: this._problems, onchange: e => set({ _problems: e.target.checked })() }),
                     t("Anomalies seulement"))));
+    }
+
+    /** A search field and its suggestions. Kept between renders, so that typing is never interrupted. */
+    _picker() {
+        if (!this._field) {
+            const input = h("input", { type: "text", role: "combobox", "data-key": "entity", "aria-autocomplete": "list", "aria-controls": "options", autocomplete: "off", spellcheck: "false",
+                oninput: () => { this._typed = input.value; this._at = 0; this._suggest(); },
+                onfocus: () => { if (this._typed !== undefined) return; this._typed = ""; this._at = -1; input.select(); this._suggest(); },
+                onclick: () => { if (this._typed === undefined) { this._typed = ""; this._at = -1; this._suggest(); } },
+                onkeydown: e => {
+                    const shown = this._options || [];
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        if (this._typed === undefined) this._typed = "";
+                        this._at = Math.max(0, Math.min(shown.length - 1, (this._at ?? -1) + (e.key === "ArrowDown" ? 1 : -1)));
+                        this._suggest();
+                    } else if (e.key === "Enter" && shown[this._at]) this._pick(shown[this._at].id);
+                    else if (e.key === "Escape" && this._typed !== undefined) this._closePicker();
+                    else return;
+                    e.preventDefault();
+                },
+                // A render moves the focus away then back: look once it has settled.
+                onblur: () => setTimeout(() => { if (this.shadowRoot.activeElement !== input) this._closePicker(); }) });
+            const clear = h("button", { class: "clear", type: "button", "aria-label": t("Toutes les entités"), onclick: () => this._pick("") }, "×");
+            this._field = { input, clear, box: h("label", { class: "search" }, t("Entité ou topic"), input), list: h("div", { class: "options", id: "options", role: "listbox", "aria-label": t("Entité ou topic") }) };
+            this._field.wrap = h("div", { class: "search" }, this._field.box, clear);
+        }
+        this._suggest();
+        return [this._field.wrap, this._field.list];
+    }
+
+    _pick(id) {
+        Object.assign(this, { _focus: id, _selected: undefined, _shown: BATCH });
+        this._field.input.blur();
+        this._closePicker();
+        this._load();
+    }
+
+    _closePicker() {
+        this._typed = undefined;
+        this._suggest();
+    }
+
+    _suggest() {
+        const { input, clear, list } = this._field;
+        const open = this._typed !== undefined;
+        if (!open) input.value = this._focus ? this._name(this._focus) : "";
+        input.placeholder = t("Toutes : nom, pièce…");
+        input.className = this._focus ? "set" : "";
+        input.setAttribute("aria-expanded", String(open));
+        clear.hidden = !this._focus;
+        list.hidden = !open;
+        this._options = [];
+        if (!open) { list.replaceChildren(); input.removeAttribute("aria-activedescendant"); return; }
+        const known = this._known || new Map();
+        // Once something is typed, entities without any action can be explained too.
+        const ids = new Set([...known.keys(), ...(this._typed.trim() ? Object.keys(this._hass.states) : [])]);
+        const found = matching([...ids].filter(id => !this._family || familyOf(id) === this._family)
+            .map(id => ({ id, name: this._name(id), count: known.get(id) || 0 })), this._typed);
+        this._options = found.slice(0, 50);
+        list.replaceChildren(...this._options.map(({ id, name, count }, i) => h("button", { type: "button", role: "option", tabindex: "-1", id: `option${i}`,
+            class: i === this._at ? "at" : "", "aria-selected": String(i === this._at), onmousedown: e => e.preventDefault(), onclick: () => this._pick(id) },
+            h("span", {}, name, name !== id && h("small", {}, id)), h("span", { class: "count" }, count ? many(count) : t("aucune action")))),
+            ...(found.length > 50 ? [h("p", { class: "note" }, t`${found.length - 50} autres : précisez la recherche.`)] : []),
+            ...(found.length ? [] : [h("p", { class: "note" }, t("Aucune entité ne correspond."))]));
+        if (this._options[this._at]) input.setAttribute("aria-activedescendant", `option${this._at}`);
+        else input.removeAttribute("aria-activedescendant");
+        list.children[this._at]?.scrollIntoView({ block: "nearest" });
     }
 
     _body() {
@@ -768,6 +901,7 @@ class NodeRedFlowCard extends HTMLElement {
         const { items, truncated } = this._data;
         if (!items.length) {
             return h("p", { class: "note" }, this._problems ? t("Aucune anomalie sur cette période.")
+                : this._focus || this._family ? t("Aucun événement ne correspond. Élargissez la période ou retirez un filtre.")
                 : t("Aucun bilan sur cette période. Élargissez la période, ou vérifiez les options de l’intégration et, pour Node-RED, que le nœud Audit HA global est relié à un nœud mqtt out et déployé."));
         }
         return h("div", {}, this._timeline(),
@@ -942,6 +1076,13 @@ const CATEGORIES = {
     media_player: "Multimédia", vacuum: "Aspirateur", camera: "Caméras", siren: "Sirène", notify: "Notifications",
     scene: "Scènes", script: "Scripts", automation: "Automatisations", input_boolean: "Entrées virtuelles",
     event: "Événements", mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Nœuds Action non identifiés", other: "Autres traitements",
+};
+// Domains of the entities, for the first filter of the "why" card.
+const FAMILIES = {
+    ...Object.fromEntries(Object.entries(CATEGORIES).filter(([id]) => !["event", "http", "action", "other"].includes(id))),
+    sensor: "Capteurs", binary_sensor: "Détecteurs", button: "Boutons", number: "Réglages numériques", select: "Listes de choix",
+    input_number: "Entrées numériques", input_select: "Entrées à choix", input_text: "Entrées de texte", input_datetime: "Entrées de date",
+    input_button: "Boutons virtuels", timer: "Minuteurs", counter: "Compteurs", group: "Groupes", humidifier: "Humidificateurs", person: "Personnes",
 };
 const KINDS = { mqtt: "MQTT", http: "HTTP", ha: "Home Assistant", inject: "Minuterie ou inject", user: "Appel d’un utilisateur", other: "Autre" };
 const ENGINES = { nodered: "Node-RED", automation: "Automatisations", script: "Scripts", mixed: "Mixte (Node-RED et Home Assistant)" };

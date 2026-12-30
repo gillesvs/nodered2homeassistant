@@ -31,7 +31,7 @@ The cards and the palette are in French or English. The cards follow the languag
 - **Calendar**: the “Calendar” view replaces the chart with a grid of days and two-hour slots. Tap a slot to list its events. Red slots contain a problem.
 - **Sequence**: tap an event to see how it unfolded, from its origin to the home, with the time of each step. The arrows move between runs of the same sequence.
 
-![Calendar view, in French and English](docs/calendar.png)
+![Calendar view](docs/calendar.png)
 
 “Confirmed change” means that Home Assistant attributes a state change to the call. “No change seen” means that the Action node returned without changing anything, often because the entity was already in the requested state.
 
@@ -41,7 +41,10 @@ The journal contains the activity of Node-RED, automations and scripts. To expla
 
 ## Explain an entity
 
-`custom:nodered-flow-card` starts from an entity.
+`custom:nodered-flow-card` starts from an entity. Two filters help you find it:
+
+- **Family**: lights, switches, covers, alarm, and so on. Only families with an action in the period are listed. It also narrows the timeline and the list.
+- **Entity or topic**: type part of a name or an identifier, without accents and in any order. The most active entities come first. Entities without any action also appear once you type.
 
 The timeline shows when each entity was active and when an action was made. Tap a row to isolate the entity. Tap an event to see its route: trigger, branches taken, waits, action and resulting change. Each state change carries a level of confidence:
 
@@ -55,6 +58,7 @@ For Node-RED, a certain link needs palette 0.4 or later, a new click on **Enable
 
 | Option | Purpose |
 | --- | --- |
+| `family` | Family shown at first, as a domain: `light`, `cover`… Empty: all |
 | `entity` | Entity shown at first. Empty: all |
 | `hours` | Period: 1, 6, 24 or 168 |
 | `topics` | Command topics by entity, to link direct MQTT commands. Example: `light.hallway: [zigbee2mqtt/hallway/set]` |
@@ -89,6 +93,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 ## Upgrade
 
+- **From 0.7**: update the integration, restart, then reload the page. The palette has not changed.
 - **From 0.6**: update the integration and restart. Automations and scripts are followed from then on. Update the palette too, to link automations to the Node-RED flows they start. The database is converted at startup: you cannot go back to 0.6 afterwards without deleting `nodered2homeassistant.db`. If you add MQTT later, reload the integration.
 - **From 0.5**: the npm package becomes `@gillevs/nodered2homeassistant`. In the Node-RED user directory (`/data` with Docker), run the commands below, then restart Node-RED. Your flows do not change: the node types are the same. The palette manager cannot do this swap, because it refuses to remove nodes that are in use.
 
@@ -124,7 +129,7 @@ Each route is limited to its origin and its last 63 steps. The details of the se
 
 ## Compatibility
 
-Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.7 was tested with Home Assistant 2026.10.4, and version 0.6 with Node-RED 5.0.12 and `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
+Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.8 was tested with Home Assistant 2026.10.4, and version 0.6 with Node-RED 5.0.12 and `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
 
