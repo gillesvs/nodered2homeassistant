@@ -18,7 +18,60 @@ Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQT
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des nœuds Action** pour récupérer le service et les cibles résolues des nœuds Action de Home Assistant, puis déployer. Réutiliser ce bouton après un ajout ou un import de nœuds Action. Les sorties existantes sont conservées et les conflits sont signalés.
 5. Ajouter les cartes **nodered2homeassistant : journal d’audit** et **nodered2homeassistant : explication d’une entité** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
 
-Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
+### Configuration de Node-RED
+
+Un seul collecteur, relié à un nœud **mqtt out** au topic vide, couvre tous les onglets. Les flux existants ne changent pas :
+
+![Éditeur Node-RED avec le nœud Audit HA global relié à un nœud mqtt out, au-dessus d’un flux ordinaire](docs/node-red-flow.fr.png)
+
+Un double-clic sur le nœud **Audit HA global** ouvre ses options :
+
+![Options du nœud Audit HA global, après un clic sur Activer l’audit des nœuds Action](docs/node-red-collector.fr.png)
+
+| Option | Rôle |
+| --- | --- |
+| **Périmètre** | Ce qui donne un bilan : nœuds Action Home Assistant (par défaut), toutes les sorties (HA, MQTT, HTTP) ou tous les flux. Voir [Choisir le volume d’audit](#choisir-le-volume-daudit) |
+| **Résultats** | Tous les résultats (par défaut), ou seulement les erreurs et absences de retour |
+| **Délai (s)** | Temps sans retour avant « Sans retour », de 1 à 86 400 secondes (30 par défaut) |
+| **Valeurs** | Enregistre un court résumé de la valeur du déclencheur et la règle suivie. Désactivé par défaut |
+| **Activer l’audit des nœuds Action** | Prépare les nœuds Action, pour relier chaque changement à son appel. Déployer ensuite, et recliquer après l’ajout de nœuds Action |
+
+Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs**, comme sur l’image.
+
+### Signaler une action à la main : le nœud Audit HA
+
+Le nœud global trouve les actions tout seul, mais seulement celles qu’il reconnaît : nœuds Action Home Assistant, MQTT et HTTP. Quand un flux commande un appareil autrement (TCP, liaison série, KNX, ligne de commande), rien n’indique quelle entité est concernée. Le nœud **Audit HA**, avec une entrée et une sortie, permet de le dire soi-même.
+
+| | Audit HA global | Audit HA |
+| --- | --- | --- |
+| Nombre | Un seul pour tout Node-RED | Un par action à signaler |
+| Ce qu’il signale | Les actions qu’il reconnaît | L’action et l’entité saisies |
+| Filtres du nœud global | Les suit | Les ignore : toujours enregistré |
+
+Il fonctionne aussi sans le nœud global, pour ne suivre que quelques points.
+
+Dans cet exemple, un bouton ouvre une porte de garage en TCP :
+
+![Flux avec un nœud Audit HA à côté de la commande TCP, et un autre après un nœud Catch](docs/node-red-audit-flow.fr.png)
+
+- **Entrée** : la relier à côté de la commande, sur une branche parallèle, pour signaler la demande. La relier après un nœud **Catch** pour signaler un échec.
+- **Sortie** : la relier au nœud **mqtt out** au topic vide. Elle ne transporte que le bilan d’audit, pas le message d’origine : ne jamais placer ce nœud au milieu d’un flux.
+
+![Options du nœud Audit HA](docs/node-red-audit-node.fr.png)
+
+| Option | Rôle |
+| --- | --- |
+| **Action HA** | Action à afficher, par exemple `cover.open_cover`. Le nœud ne l’exécute pas |
+| **Cible** | Entité concernée, ou plusieurs séparées par des virgules |
+| **Observation** | Ce qui s’est passé à cet endroit : demande, retour du nœud ou erreur |
+
+**Action HA** et **Cible** acceptent aussi une propriété du message, par exemple `msg.entity`.
+
+Dans Home Assistant, la première carte explique pourquoi la porte s’est ouverte. Le journal montre l’échec du second appui, avec son parcours :
+
+![Le changement expliqué par la demande, et l’échec dans le journal](docs/node-red-audit-card.fr.png)
+
+Le lien reste « Probable » : la commande n’est pas passée par Home Assistant, qui ne peut pas la prouver.
 
 Les cartes et la palette existent en français et en anglais. Les cartes suivent la langue de Home Assistant, la palette celle de l’éditeur Node-RED.
 
