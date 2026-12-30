@@ -1,5 +1,7 @@
 <script type="text/html" data-help-name="ha-flow-audit">
-<p>Relier la sortie à MQTT out avec topic vide. Placer ce nœud en dérivation avant un nœud Action de Home Assistant, après sa sortie, ou après un nœud Catch.</p>
+<p>Signale dans Home Assistant une action que le collecteur global ne reconnaît pas : un SMS, une sauvegarde, un appareil commandé en TCP. Il n’exécute rien.</p>
+<p>Placer ce nœud en dérivation à côté de l’action, après sa sortie, ou après un nœud Catch. Relier sa sortie à MQTT out avec un topic vide : elle ne transporte que le bilan d’audit, pas le message d’origine.</p>
+<p><b>Description</b> est un texte libre. <b>Entité HA</b> est facultative : elle relie l’action aux changements de cette entité. Séparer plusieurs entités par des virgules. Les deux acceptent une propriété du message, par exemple <code>msg.payload.nom</code>.</p>
 </script>
 <script type="text/html" data-help-name="ha-flow-audit-collector">
 <p>Envoie la trace de vos flux à l’intégration nodered2homeassistant de Home Assistant. Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Choisir les nœuds Action, toutes les sorties ou tous les flux, puis tous les résultats ou les anomalies. Un retour tardif corrige le bilan de la tentative.</p>

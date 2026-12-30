@@ -10,6 +10,6 @@ This package replaces `node-red-contrib-home-assistant-flow-audit`. Node types a
 
 Connect one **Global HA audit** collector to **MQTT out** with an empty topic. Choose Home Assistant Action nodes, all outputs (HA, MQTT, HTTP) or all Node-RED flows. Choose all results or only errors and missing completions. Set the timeout and deploy. To capture resolved HA targets, use **Enable Action node audit** in the collector, including after adding Action nodes.
 
-The full scope includes non-HA branch endings and MQTT output topics. A late completion updates a timed-out attempt in Home Assistant. Service data is never published. A short summary of trigger and MQTT values is published only when **Values** is checked. The manual **ha-flow-audit** node remains available.
+The full scope includes non-HA branch endings and MQTT output topics. A late completion updates a timed-out attempt in Home Assistant. Service data is never published. A short summary of trigger and MQTT values is published only when **Values** is checked. The **HA audit** node reports any other action in your own words, with or without a Home Assistant entity.
 
 See the [integration, upgrade and dashboard guide](https://github.com/gillesvs/nodered2homeassistant).

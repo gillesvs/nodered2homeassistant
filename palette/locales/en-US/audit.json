@@ -1,8 +1,11 @@
 {
   "audit": {
     "label": "HA audit",
-    "action": "HA action",
-    "target": "Target",
+    "name": "Name",
+    "action": "Description",
+    "actionHint": "What this flow does, in your own words. Empty: the name of the node.",
+    "target": "HA entity",
+    "targetHint": "Optional. Fill it in only if the action changes an entity of Home Assistant, such as cover.garage.",
     "observation": "Observation",
     "requested": "Request",
     "returned": "Node reply",

@@ -38,40 +38,37 @@ Double-click the **Global HA audit** node to set its options:
 
 To study causes, choose the scope **All outputs** and check **Values**, as in the picture.
 
-### Report an action by hand: the HA audit node
+### Report any other action: the HA audit node
 
-The global node finds actions by itself, but only those it recognises: Home Assistant Action nodes, MQTT and HTTP. When a flow drives a device another way (TCP, serial, KNX, a command line), nothing says which entity is concerned. The **HA audit** node, with an input and an output, lets you say it yourself.
+The global node finds actions by itself, but only those it recognises: Home Assistant Action nodes, MQTT and HTTP. The **HA audit** node, with an input and an output, reports everything else in your own words: a text message, a backup, a device driven over TCP or KNX, a command line. Home Assistant does not need to know this device.
 
 | | Global HA audit | HA audit |
 | --- | --- | --- |
 | Number | One for the whole of Node-RED | One for each action to report |
-| What it reports | The actions it recognises | The action and the entity you type |
+| What it reports | The actions it recognises | What you write |
 | Filters of the global node | Follows them | Ignores them: always recorded |
 
 It also works without the global node, to follow a few points only.
 
-In this example, a button opens a garage door over TCP:
+![Two flows: a text message sent on a water leak, and a garage door driven over TCP, with their HA audit nodes](docs/node-red-report-flow.en.png)
 
-![Flow with one HA audit node beside the TCP command, and another one after a Catch node](docs/node-red-audit-flow.en.png)
-
-- **Input**: wire it beside the command, on a side branch, to report the request. Wire it after a **Catch** node to report a failure.
+- **Input**: wire it after the action to report its result, beside it to report the request, or after a **Catch** node to report a failure.
 - **Output**: wire it to the **mqtt out** node with an empty topic. The output only carries the audit record, not your message: never place this node in the middle of a flow.
 
-![Options of the HA audit node](docs/node-red-audit-node.en.png)
+![Options of the HA audit node: a description, and no entity](docs/node-red-report-node.en.png)
 
 | Option | Purpose |
 | --- | --- |
-| **HA action** | Action to show, such as `cover.open_cover`. The node does not run it |
-| **Target** | Entity concerned, or several separated by commas |
+| **Description** | What the flow does, as free text. Empty: the name of the node |
+| **HA entity** | Optional. Only if the action changes an entity of Home Assistant. Separate several entities with commas |
 | **Observation** | What happened at this point: request, node reply or error |
 
-**HA action** and **Target** also accept a property of the message, such as `msg.entity`.
+**Description** and **HA entity** also accept a property of the message, such as `msg.payload.name`. The node runs nothing: it only reports.
 
-In Home Assistant, the first card explains why the door opened. The journal shows the failure of the second press, with its route:
+![Journal with the failed text message on the left, and the garage door explained on the right](docs/node-red-report-card.en.png)
 
-![The change explained by the request, and the failure in the journal](docs/node-red-audit-card.en.png)
-
-The link stays “Likely”: the command did not go through Home Assistant, which cannot prove it.
+- **Without an entity**, as for the text message, the action appears in the journal with its whole route, under the event type **Reported actions**.
+- **With an entity**, as for the garage door, it can also explain a change in the other card. The link stays “Likely”: the command did not go through Home Assistant, which cannot prove it.
 
 The cards and the palette are in French or English. The cards follow the language of Home Assistant, the palette that of the Node-RED editor.
 
@@ -148,6 +145,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 ## Upgrade
 
+- **From 0.8**: update the integration and the palette, restart both, then reload the pages. Your **HA audit** nodes keep working as they are: **HA action** is now called **Description**, and **Target** is called **HA entity**.
 - **From 0.7**: update the integration, restart, then reload the page. The palette has not changed.
 - **From 0.6**: update the integration and restart. Automations and scripts are followed from then on. Update the palette too, to link automations to the Node-RED flows they start. The database is converted at startup: you cannot go back to 0.6 afterwards without deleting `nodered2homeassistant.db`. If you add MQTT later, reload the integration.
 - **From 0.5**: the npm package becomes `@gillevs/nodered2homeassistant`. In the Node-RED user directory (`/data` with Docker), run the commands below, then restart Node-RED. Your flows do not change: the node types are the same. The palette manager cannot do this swap, because it refuses to remove nodes that are in use.
@@ -184,7 +182,7 @@ Each route is limited to its origin and its last 63 steps. The details of the se
 
 ## Compatibility
 
-Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.8 was tested with Home Assistant 2026.10.4, and version 0.6 with Node-RED 5.0.12 and `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
+Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.9 was tested with Home Assistant 2026.10.4 and Node-RED 5.0.12, and version 0.6 with `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
 

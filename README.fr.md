@@ -38,40 +38,37 @@ Un double-clic sur le nœud **Audit HA global** ouvre ses options :
 
 Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs**, comme sur l’image.
 
-### Signaler une action à la main : le nœud Audit HA
+### Signaler toute autre action : le nœud Audit HA
 
-Le nœud global trouve les actions tout seul, mais seulement celles qu’il reconnaît : nœuds Action Home Assistant, MQTT et HTTP. Quand un flux commande un appareil autrement (TCP, liaison série, KNX, ligne de commande), rien n’indique quelle entité est concernée. Le nœud **Audit HA**, avec une entrée et une sortie, permet de le dire soi-même.
+Le nœud global trouve les actions tout seul, mais seulement celles qu’il reconnaît : nœuds Action Home Assistant, MQTT et HTTP. Le nœud **Audit HA**, avec une entrée et une sortie, signale tout le reste avec vos propres mots : un SMS, une sauvegarde, un appareil commandé en TCP ou en KNX, une ligne de commande. Home Assistant n’a pas besoin de connaître cet appareil.
 
 | | Audit HA global | Audit HA |
 | --- | --- | --- |
 | Nombre | Un seul pour tout Node-RED | Un par action à signaler |
-| Ce qu’il signale | Les actions qu’il reconnaît | L’action et l’entité saisies |
+| Ce qu’il signale | Les actions qu’il reconnaît | Ce que vous écrivez |
 | Filtres du nœud global | Les suit | Les ignore : toujours enregistré |
 
 Il fonctionne aussi sans le nœud global, pour ne suivre que quelques points.
 
-Dans cet exemple, un bouton ouvre une porte de garage en TCP :
+![Deux flux : un SMS envoyé en cas de fuite d’eau, et un garage commandé en TCP, avec leurs nœuds Audit HA](docs/node-red-report-flow.fr.png)
 
-![Flux avec un nœud Audit HA à côté de la commande TCP, et un autre après un nœud Catch](docs/node-red-audit-flow.fr.png)
-
-- **Entrée** : la relier à côté de la commande, sur une branche parallèle, pour signaler la demande. La relier après un nœud **Catch** pour signaler un échec.
+- **Entrée** : la relier après l’action pour signaler son résultat, à côté pour signaler la demande, ou après un nœud **Catch** pour signaler un échec.
 - **Sortie** : la relier au nœud **mqtt out** au topic vide. Elle ne transporte que le bilan d’audit, pas le message d’origine : ne jamais placer ce nœud au milieu d’un flux.
 
-![Options du nœud Audit HA](docs/node-red-audit-node.fr.png)
+![Options du nœud Audit HA : une description, sans entité](docs/node-red-report-node.fr.png)
 
 | Option | Rôle |
 | --- | --- |
-| **Action HA** | Action à afficher, par exemple `cover.open_cover`. Le nœud ne l’exécute pas |
-| **Cible** | Entité concernée, ou plusieurs séparées par des virgules |
+| **Description** | Ce que fait le flux, en texte libre. Vide : le nom du nœud |
+| **Entité HA** | Facultatif. Seulement si l’action modifie une entité de Home Assistant. Séparer plusieurs entités par des virgules |
 | **Observation** | Ce qui s’est passé à cet endroit : demande, retour du nœud ou erreur |
 
-**Action HA** et **Cible** acceptent aussi une propriété du message, par exemple `msg.entity`.
+**Description** et **Entité HA** acceptent aussi une propriété du message, par exemple `msg.payload.nom`. Le nœud n’exécute rien : il signale seulement.
 
-Dans Home Assistant, la première carte explique pourquoi la porte s’est ouverte. Le journal montre l’échec du second appui, avec son parcours :
+![Journal avec l’échec du SMS à gauche, et l’ouverture du garage expliquée à droite](docs/node-red-report-card.fr.png)
 
-![Le changement expliqué par la demande, et l’échec dans le journal](docs/node-red-audit-card.fr.png)
-
-Le lien reste « Probable » : la commande n’est pas passée par Home Assistant, qui ne peut pas la prouver.
+- **Sans entité**, comme pour le SMS, l’action apparaît dans le journal avec tout son parcours, sous le type d’événement **Actions signalées**.
+- **Avec une entité**, comme pour le garage, elle peut aussi expliquer un changement dans l’autre carte. Le lien reste « Probable » : la commande n’est pas passée par Home Assistant, qui ne peut pas la prouver.
 
 Les cartes et la palette existent en français et en anglais. Les cartes suivent la langue de Home Assistant, la palette celle de l’éditeur Node-RED.
 
@@ -146,6 +143,10 @@ L’option **Suivre les automatisations et scripts Home Assistant** permet de d�
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
 
+### Mise à niveau depuis 0.8
+
+Mettre à jour l’intégration et la palette, redémarrer les deux, puis recharger les pages. Les nœuds **Audit HA** en place fonctionnent sans modification : **Action HA** s’appelle maintenant **Description**, et **Cible** s’appelle **Entité HA**.
+
 ### Mise à niveau depuis 0.7
 
 Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé.
@@ -197,7 +198,7 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.8 testée avec Home Assistant 2026.10.4, et version 0.6 avec Node-RED 5.0.12 et `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.9 testée avec Home Assistant 2026.10.4 et Node-RED 5.0.12, et version 0.6 avec `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
 
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>

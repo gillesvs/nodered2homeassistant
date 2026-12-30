@@ -205,6 +205,9 @@ export const ENGLISH = {
     "action": "action",
     "Lancer {0}": "Run {0}",
     "Moteur": "Engine",
+    "Action signalée": "Reported action",
+    "Actions signalées": "Reported actions",
+    "Action signalée par un nœud Audit HA.": "Action reported by an HA audit node.",
     "Famille": "Family",
     "Famille affichée (vide : toutes)": "Family shown (empty: all)",
     "Toutes : nom, pièce…": "All: name, room…",
@@ -413,6 +416,9 @@ export function calendarSlots(start, end) {
     }
     return days;
 }
+
+/** Reported by hand with an HA audit node: Home Assistant can never prove its effect. */
+export const isReported = record => (record.last || record.path?.at(-1))?.type === "ha-flow-audit";
 
 /** Runs from the first cause to the action, each one with its engine. */
 export function chainOf(record) {
@@ -748,6 +754,7 @@ class NodeRedFlowCard extends HTMLElement {
         return ids.length > 2 ? t`${names} et ${ids.length - 2} autres` : names;
     }
     _action(record) {
+        if (record.action && !/^[a-z0-9_]+\.[a-z0-9_]+$/.test(record.action)) return record.action;
         if (record.action) {
             const [domain, service] = record.action.split(".");
             if (domain === "script" && !VERBS[service]) return t`Lancer ${this._name(record.action)}`;
@@ -757,6 +764,7 @@ class NodeRedFlowCard extends HTMLElement {
         if (record.outputType === "mqtt out") return record.outputValue ? t`Publier « ${record.outputValue} » sur ${record.outputTopic || "MQTT"}` : t`Publier sur ${record.outputTopic || "MQTT"}`;
         if (record.outputType === "event") return t`Envoyer l’événement ${record.outputTopic || ""}`;
         if (record.outputType === "http request") return t`Requête HTTP ${record.last?.name || ""}`.trim();
+        if (isReported(record) && [undefined, "ha-flow-audit"].includes(record.last?.name)) return t("Action signalée");
         return record.last?.name || record.outputType || t("Fin de traitement");
     }
     /** What ran: "Node-RED, flow", "Automation, name" or "Script, name". */
@@ -1042,6 +1050,8 @@ class NodeRedFlowCard extends HTMLElement {
         if (shown.length > 8) list.push(h("li", {}, h("span", { class: "aside" }, t`et ${shown.length - 8} autres changements`)));
         if (record.stage === "error" || record.stage === "timeout") {
             list.push(h("li", {}, h("span", { class: "node failed" }, record.stage === "error" ? t`Erreur ${record.error || ""}`.trim() : t("Aucun retour dans le délai"))));
+        } else if (!shown.length && isReported(record)) {
+            list.push(h("li", {}, h("span", { class: "aside", style: { "grid-column": "1 / -1" } }, t("Action signalée par un nœud Audit HA."))));
         } else if (!shown.length && record.action) {
             list.push(h("li", {}, h("span", { class: "aside", style: { "grid-column": "1 / -1" } },
                 record.context ? t("Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.")
@@ -1075,11 +1085,11 @@ const CATEGORIES = {
     climate: "Chauffage et climatisation", water_heater: "Eau chaude", lock: "Serrures", fan: "Ventilation", valve: "Vannes",
     media_player: "Multimédia", vacuum: "Aspirateur", camera: "Caméras", siren: "Sirène", notify: "Notifications",
     scene: "Scènes", script: "Scripts", automation: "Automatisations", input_boolean: "Entrées virtuelles",
-    event: "Événements", mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Nœuds Action non identifiés", other: "Autres traitements",
+    reported: "Actions signalées", event: "Événements", mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Nœuds Action non identifiés", other: "Autres traitements",
 };
 // Domains of the entities, for the first filter of the "why" card.
 const FAMILIES = {
-    ...Object.fromEntries(Object.entries(CATEGORIES).filter(([id]) => !["event", "http", "action", "other"].includes(id))),
+    ...Object.fromEntries(Object.entries(CATEGORIES).filter(([id]) => !["reported", "event", "http", "action", "other"].includes(id))),
     sensor: "Capteurs", binary_sensor: "Détecteurs", button: "Boutons", number: "Réglages numériques", select: "Listes de choix",
     input_number: "Entrées numériques", input_select: "Entrées à choix", input_text: "Entrées de texte", input_datetime: "Entrées de date",
     input_button: "Boutons virtuels", timer: "Minuteurs", counter: "Compteurs", group: "Groupes", humidifier: "Humidificateurs", person: "Personnes",
@@ -1369,6 +1379,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             steps.push(row(3, {}, record.stage === "error" ? t`Erreur ${record.error || ""}`.trim() : t("Aucun retour dans le délai"), this._clock(seconds(record.observed), true), [], "failed"));
         }
         const verdict = effects.length ? t("Confirmé : Home Assistant attribue ces changements à cet appel.")
+            : isReported(record) ? t("Action signalée par un nœud Audit HA.")
             : record.stage !== "returned" ? "" : record.context ? t("Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.")
                 : record.outputType === "mqtt out" ? t("Message envoyé en MQTT. Home Assistant ne peut pas confirmer son effet.")
                     : record.action ? t("Effet inconnu : relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez.") : "";

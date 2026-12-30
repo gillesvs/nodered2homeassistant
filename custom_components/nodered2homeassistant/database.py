@@ -44,6 +44,9 @@ MIXED = """(EXISTS (SELECT 1 FROM records o WHERE o.run = records.parent AND (o.
  OR EXISTS (SELECT 1 FROM records o WHERE o.parent = records.run AND (o.engine = 'nodered') <> (records.engine = 'nodered')))"""
 OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action", "event": "event"}
 MAX_CHAIN = 10
+# The node that reports an action by hand.
+REPORTER = "ha-flow-audit"
+SERVICE = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 
 
 def classify(row):
@@ -52,6 +55,9 @@ def classify(row):
     domain = row["action"].partition(".")[0]
     if domain == "homeassistant" and "." in row["entity"]:
         domain = row["entity"].partition(".")[0]
+    if last["type"] == REPORTER and not SERVICE.fullmatch(row["action"]):
+        # Described in free words: only the entity, if any, tells the type.
+        domain = row["entity"].partition(".")[0] if "." in row["entity"] else "reported"
     kind = (row.get("trigger") or {}).get("kind")
     # An automation is known by its own name, even when one of its scripts acts.
     flow = (first if row.get("engine") else last).get("flowName")
