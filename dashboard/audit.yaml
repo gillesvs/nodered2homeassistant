@@ -1,21 +1,13 @@
 title: Audit Node-RED
 views:
-  - title: Activité
+  - title: Audit
+    type: panel
     cards:
-      - type: markdown
-        title: Derniers parcours Node-RED
-        content: |-
-          {% for r in state_attr('sensor.node_red_audit', 'records') or [] %}
-          **{{ r.observed | e }} · {{ {'requested': 'Demande', 'returned': 'Retour', 'error': 'Erreur', 'timeout': 'Sans retour'}.get(r.stage, r.stage) | e }}** {{ r.action | e }} {{ r.entity | e }}
-          {% if r.outputType is defined %}Sortie {{ r.outputType | e }}{% if r.outputTopic %} · {{ r.outputTopic | e }}{% endif %}{% endif %}
-          {% if r.error is defined %} · {{ r.error | e }}{% endif %}
-
-          {{ r.path[0].type | e }} {{ r.topic | e }} → {{ r.path | map(attribute='name') | join(' → ') | e }}
-          {% if r.omitted %}({{ r.omitted }} étapes intermédiaires omises){% endif %}
-
-          Flux {{ r.path[0].flow | e }} · Trace {{ r.id | e }}{% if r.attempt is defined %} · Tentative {{ r.attempt | e }}{% endif %}
-
-          ---
-          {% else %}
-          En attente du premier événement.
-          {% endfor %}
+      - type: custom:nodered-flow-card
+        hours: 24
+        # Lien vers l'éditeur, depuis le détail d'un parcours :
+        # node_red_url: http://192.168.1.10:1880
+        # Relier les lumières que Node-RED commande directement en MQTT :
+        # topics:
+        #   light.couloir:
+        #     - zigbee2mqtt/couloir/set

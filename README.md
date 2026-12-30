@@ -1,6 +1,8 @@
 # nodered2homeassistant
 
-Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les actions domotiques et les anomalies. La palette publie les résultats sur MQTT. L’intégration Home Assistant conserve les 100 derniers dans son stockage local.
+Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les actions domotiques et les anomalies. La palette publie les résultats sur MQTT. L’intégration Home Assistant les conserve 7 jours par défaut et fournit une carte qui répond à « pourquoi cette lumière s’est allumée ? ».
+
+![Carte Flux Node-RED](docs/card.png)
 
 ## Installation
 
@@ -8,7 +10,36 @@ Suivre dans Home Assistant les parcours Node-RED, leurs sorties MQTT, les action
 2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **Node-RED Flow Audit** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
 3. Installer **node-red-contrib-home-assistant-flow-audit** dans le gestionnaire de palettes Node-RED. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des actions** pour récupérer le service et les cibles résolues des nœuds Action HA, puis déployer. Réutiliser ce bouton après un ajout ou un import d’actions. Les sorties existantes sont conservées et les conflits sont signalés.
-5. Pour afficher les résultats, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide. Adapter `sensor.node_red_audit` à l’identifiant attribué si nécessaire.
+5. Ajouter la carte **Flux Node-RED** à un tableau de bord. L’intégration la charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
+
+Pour étudier les causes, choisir le périmètre **Toutes les sorties** et cocher **Valeurs** dans le collecteur.
+
+## Lire la carte
+
+La frise montre quand chaque entité était active et quand Node-RED a agi. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
+
+| Niveau | Signification |
+| --- | --- |
+| Certain | Home Assistant attribue le changement à l’appel Node-RED (même contexte) |
+| Probable | Une action visait l’entité au même moment, sans preuve. Cas des commandes MQTT directes |
+| Pas d’action Node-RED observée | La carte interroge le journal : automatisation, utilisateur ou origine inconnue |
+
+Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audit des actions**, puis un déploiement.
+
+| Option | Rôle |
+| --- | --- |
+| `entity` | Entité affichée à l’ouverture. Vide : toutes |
+| `hours` | Période : 1, 6, 24 ou 168 |
+| `topics` | Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
+| `node_red_url` | Ajoute un lien vers le nœud dans l’éditeur |
+| `max_lanes` | Nombre de lignes de la frise (8) |
+| `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
+
+La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Tout utilisateur connecté à Home Assistant peut les lire.
+
+### Mise à niveau depuis 0.3
+
+Mettre à jour l’intégration et la palette, redémarrer, puis cliquer sur **Activer l’audit des actions** et déployer. Les 100 bilans existants sont importés. L’état de `sensor.node_red_audit` devient le nombre de bilans sur 24 heures et son attribut `records` se limite aux 20 derniers.
 
 ### Mise à niveau depuis 0.1 ou 0.2
 
@@ -19,18 +50,19 @@ Le domaine Home Assistant devient `nodered2homeassistant`. Sauvegarder la config
 | Périmètre | Tous les résultats | Erreurs et absences de retour |
 | --- | --- | --- |
 | Actions Home Assistant (défaut) | Un bilan par appel Action | Erreur signalée ou délai dépassé sur Action |
+| Toutes les sorties | Un bilan par action HA, publication MQTT ou requête HTTP | Erreur ou délai dépassé sur ces sorties |
 | Tous les flux Node-RED | Bilan des branches terminées, sorties MQTT et actions HA | Erreurs signalées et traitements sans fin observable avant le délai |
 
-Un parcours commence au premier émetteur observable. Chaque bilan contient le chemin parcouru et le type de sortie. Pour MQTT, il contient le topic d’origine si l’entrée est MQTT et le topic de publication si la sortie est MQTT. Le consommateur réel du message MQTT peut être Home Assistant, un autre service ou aucun abonné. Le corps du message et les données de service ne sont pas publiés. Le topic d’audit est réservé au transport des résultats. Si un flow écoute les changements d’état de HA, exclure le capteur d’audit de ses déclencheurs pour éviter une boucle.
+Un parcours commence au premier émetteur observable. Chaque bilan contient le chemin parcouru et le type de sortie. Pour MQTT, il contient le topic d’origine si l’entrée est MQTT et le topic de publication si la sortie est MQTT. Le consommateur réel du message MQTT peut être Home Assistant, un autre service ou aucun abonné. Les données de service ne sont jamais publiées. Le corps du message ne l’est pas non plus, sauf si **Valeurs** est coché : un résumé de 6 champs simples au plus est alors conservé, sans ceux dont le nom évoque un code, une clé ou un mot de passe. Le topic d’audit est réservé au transport des résultats. Les changements de `sensor.node_red_audit` sont ignorés pour éviter une boucle. Si le capteur est renommé, l’exclure des déclencheurs.
 
-La palette observe la livraison sur les fils et les fins de traitement signalées par les nœuds. En mode complet, une étape intermédiaire qui transmet le message laisse la branche suivante produire son bilan. Un filtre qui termine le traitement sans transmettre peut aussi produire un bilan. Un nœud qui recrée le message doit conserver `_haFlowAudit` et `_haAuditHop` pour poursuivre la trace et associer la transmission à l’étape précédente. Un événement source qui ne livre aucun message reste inobservable.
+La palette observe la livraison sur les fils et les fins de traitement signalées par les nœuds. En mode complet, une étape intermédiaire qui transmet le message laisse la branche suivante produire son bilan. Un filtre qui termine le traitement sans transmettre peut aussi produire un bilan. Un nœud qui recrée le message, comme une Function avec `return {payload: …}`, garde sa trace. L’étape est alors marquée « suivi reconstitué ». Un nœud qui regroupe plusieurs messages peut rattacher le résultat au dernier reçu. Un événement source qui ne livre aucun message reste inobservable.
 
 Le délai est réglable de 1 seconde à 24 heures (30 secondes par défaut). « Sans retour » signifie que le runtime n’a observé ni transmission intermédiaire ni fin dans le délai. Certains nœuds attendent longtemps ou ne signalent jamais leur fin. Choisir le délai en conséquence. Un retour tardif corrige la ligne de la même tentative, même en mode anomalies. Un retour de nœud ne prouve pas l’état physique d’un appareil.
 
 Le périmètre HA évite la construction des parcours sans chemin câblé vers une Action HA ou un audit manuel. Quand la configuration contient des liaisons dynamiques, des sous-flows ou des gestionnaires Catch/Complete, il conserve le suivi des fils pour garder les origines inter-onglets. Seuls les appels HA produisent alors automatiquement un bilan. Le mode complet observe les fils de tous les onglets actifs.
 
-Chaque parcours est limité à son origine et ses 63 dernières étapes. Le détail des 100 bilans du capteur est exclu de Recorder. Le nœud manuel **Audit HA** reste disponible pour ajouter des observations explicites, indépendantes du filtre global.
+Chaque parcours est limité à son origine et ses 63 dernières étapes. Le détail des bilans du capteur est exclu de Recorder. Le nœud manuel **Audit HA** reste disponible pour ajouter des observations explicites, indépendantes du filtre global.
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Propriétés de sortie HA testées avec `node-red-contrib-home-assistant-websocket` 0.87.0. Pour les tests de régression de la palette, exécuter `node --test tests/*.test.js`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.4 testée avec Node-RED 5.0.12, `node-red-contrib-home-assistant-websocket` 0.89.1 et Home Assistant 2026.10.4. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
