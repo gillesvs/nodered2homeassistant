@@ -1,5 +1,9 @@
 # nodered2homeassistant
 
+```bash
+npm install @gillevs/nodered2homeassistant
+```
+
 Trace Node-RED flows and explain them in Home Assistant. This palette is one half of the project: the other is the Home Assistant integration of the same name.
 
 This package replaces `node-red-contrib-home-assistant-flow-audit`. Node types are unchanged, so existing flows keep working. Uninstall the old package first: both cannot be installed together.
