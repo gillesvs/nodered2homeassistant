@@ -1,7 +1,8 @@
-"""SQLite storage. Every method blocks and must run in the executor."""
+"""SQLite storage. Everything here blocks and must run in the executor."""
 
 from contextlib import closing
 import json
+from pathlib import Path
 import sqlite3
 import threading
 
@@ -33,6 +34,12 @@ def _marks(values):
     return ",".join("?" * len(values))
 
 
+def delete(path):
+    """Remove the database and the working files of SQLite."""
+    for suffix in ("", "-wal", "-shm"):
+        Path(path + suffix).unlink(missing_ok=True)
+
+
 class AuditDatabase:
     def __init__(self, path):
         self._lock = threading.Lock()
@@ -45,6 +52,11 @@ class AuditDatabase:
     def close(self):
         with self._lock:
             self._db.close()
+
+    def checkpoint(self):
+        """Move everything into the main file, so that a copy of it is complete."""
+        with self._lock:
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
 
     def write(self, rows, effects):
         """Store rows as (observed timestamp, row, entities) and effects as tuples."""

@@ -1,9 +1,11 @@
 """Receive audit records, link them to Home Assistant changes and store them."""
 
+import asyncio
 from collections import OrderedDict, deque
 from datetime import timedelta
 import json
 import logging
+import sqlite3
 
 from homeassistant.components import mqtt
 from homeassistant.const import EVENT_STATE_CHANGED
@@ -13,7 +15,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_RETENTION, DATABASE, DEFAULT_RETENTION, TOPIC
+from .const import CONF_RETENTION, DATABASE, DEFAULT_RETENTION, DOMAIN, TOPIC
 from .database import AuditDatabase
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,6 +61,13 @@ def parse_row(payload):
     return observed.timestamp(), row
 
 
+@callback
+def async_get_hub(hass):
+    """Return the running hub, or None when the integration is not loaded."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    return entries[0].runtime_data if entries else None
+
+
 class AuditHub:
     def __init__(self, hass, entry):
         self.hass = hass
@@ -70,6 +79,8 @@ class AuditHub:
         self._rows = []
         self._effects = []
         self._flush_timer = None
+        self._paused = False
+        self._writing = asyncio.Lock()
         self._listeners = set()
         self._unsubscribe = []
 
@@ -90,6 +101,8 @@ class AuditHub:
     async def async_stop(self):
         for unsubscribe in self._unsubscribe:
             unsubscribe()
+        # Last chance to keep what a running backup is holding back.
+        self._paused = False
         await self.async_flush()
         await self.hass.async_add_executor_job(self.db.close)
 
@@ -108,7 +121,9 @@ class AuditHub:
     async def _maintain(self, now=None):
         now = dt_util.utcnow()
         await self.async_flush()
-        await self.hass.async_add_executor_job(self.db.purge, (now - self.retention).timestamp())
+        async with self._writing:
+            if not self._paused:
+                await self.hass.async_add_executor_job(self.db.purge, (now - self.retention).timestamp())
         self.last_day = await self.hass.async_add_executor_job(
             self.db.count, (now - timedelta(days=1)).timestamp()
         )
@@ -212,10 +227,33 @@ class AuditHub:
         if self._flush_timer:
             self._flush_timer()
             self._flush_timer = None
+        async with self._writing:
+            if not self._paused:
+                await self._write()
+
+    async def _write(self):
         rows, self._rows = self._rows, []
         effects, self._effects = self._effects, []
         if rows or effects:
             await self.hass.async_add_executor_job(self.db.write, rows, effects)
+
+    async def async_pause(self):
+        """Complete the file, then leave it untouched while a backup copies it."""
+        async with self._writing:
+            self._paused = True
+            try:
+                await self._write()
+                await self.hass.async_add_executor_job(self.db.checkpoint)
+            except sqlite3.Error:
+                # The audit must never prevent a backup of Home Assistant.
+                _LOGGER.exception("The audit history may be incomplete in this backup")
+
+    @callback
+    def async_resume(self):
+        """Store what arrived during the backup."""
+        self._paused = False
+        if self._rows or self._effects:
+            self._schedule_flush()
 
     async def async_search(self, *args):
         return await self.hass.async_add_executor_job(self.db.search, *args)

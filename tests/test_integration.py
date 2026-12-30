@@ -1,5 +1,8 @@
 from datetime import timedelta
 import json
+from pathlib import Path
+import shutil
+import sqlite3
 import uuid
 
 import pytest
@@ -13,6 +16,8 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.nodered2homeassistant import backup, hub as hub_module
+
 DOMAIN = "nodered2homeassistant"
 TOPIC = "nodered_audit/v1/records"
 
@@ -25,7 +30,7 @@ async def entry(hass, mqtt_mock):
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     yield entry
-    if entry.state.recoverable:
+    if hass.config_entries.async_get_entry(entry.entry_id):
         await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -160,3 +165,64 @@ async def test_card_is_served(hass, entry, hass_client):
     answer = await client.get(f"/{DOMAIN}/nodered-flow-card.js")
     assert answer.status == 200
     assert "nodered-flow-card" in await answer.text()
+
+
+def rows_in(path):
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        return db.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+
+
+async def test_backup_gets_a_complete_file_and_loses_nothing(hass, entry, hass_ws_client, tmp_path):
+    source, copy = Path(hub_module.DATABASE), tmp_path / "copy.db"
+    await send(hass, row())
+    async_fire_mqtt_message(hass, TOPIC, json.dumps(row()))  # Not written yet.
+    await backup.async_pre_backup(hass)
+    # The main file alone is enough, without the -wal file.
+    shutil.copy(source, copy)
+    assert rows_in(copy) == 2
+    before = source.read_bytes()
+    await send(hass, row(), row())
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=2))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert source.read_bytes() == before
+    assert not Path(f"{source}-wal").stat().st_size
+    await backup.async_post_backup(hass)
+    await send(hass)
+    client = await hass_ws_client(hass)
+    assert len((await query(client))["records"]) == 4
+
+
+async def test_database_error_does_not_block_a_backup(hass, entry, monkeypatch, caplog):
+    def fail():
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(entry.runtime_data.db, "checkpoint", fail)
+    await backup.async_pre_backup(hass)
+    await backup.async_post_backup(hass)
+    assert "may be incomplete" in caplog.text
+
+
+async def test_backup_without_loaded_entry(hass, entry):
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await backup.async_pre_backup(hass)
+    await backup.async_post_backup(hass)
+
+
+async def test_unloading_during_a_backup_keeps_records(hass, entry, hass_ws_client):
+    await backup.async_pre_backup(hass)
+    await send(hass, row())
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    client = await hass_ws_client(hass)
+    assert len((await query(client))["records"]) == 1
+
+
+async def test_removing_the_integration_deletes_its_files(hass, entry):
+    await send(hass, row())
+    path = Path(hub_module.DATABASE)
+    other = path.with_name("home-assistant_v2.db")
+    other.touch()
+    assert path.exists()
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [p.name for p in path.parent.glob("*.db*")] == [other.name]

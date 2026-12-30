@@ -35,7 +35,7 @@ Le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audi
 | `max_lanes` | Nombre de lignes de la frise (8) |
 | `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
 
-La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Tout utilisateur connecté à Home Assistant peut les lire.
+La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
 
 ### Mise à niveau depuis 0.3
 

@@ -10,8 +10,9 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.loader import async_get_integration
 
-from . import websocket
+from . import hub as hub_module, websocket
 from .const import CARD_URL, DOMAIN
+from .database import delete
 from .hub import AuditHub
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -46,3 +47,8 @@ async def async_unload_entry(hass, entry):
     if unloaded := await hass.config_entries.async_unload_platforms(entry, [Platform.SENSOR]):
         await entry.runtime_data.async_stop()
     return unloaded
+
+
+async def async_remove_entry(hass, entry):
+    """Leave nothing behind when the user deletes the integration."""
+    await hass.async_add_executor_job(delete, hass.config.path(hub_module.DATABASE))

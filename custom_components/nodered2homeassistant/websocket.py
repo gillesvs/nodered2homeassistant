@@ -7,12 +7,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .hub import STAGES
-
-
-def _hub(hass):
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    return entries[0].runtime_data if entries else None
+from .hub import STAGES, async_get_hub
 
 
 def _compact(row):
@@ -48,7 +43,7 @@ async def ws_records(hass, connection, msg):
     if start is None or end is None:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Invalid date")
         return
-    if (hub := _hub(hass)) is None:
+    if (hub := async_get_hub(hass)) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
     rows, truncated = await hub.async_search(
@@ -63,7 +58,7 @@ async def ws_records(hass, connection, msg):
 })
 @websocket_api.async_response
 async def ws_record(hass, connection, msg):
-    hub = _hub(hass)
+    hub = async_get_hub(hass)
     row = await hub.async_get(msg["record"]) if hub else None
     if row is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Record not found")
@@ -75,7 +70,7 @@ async def ws_record(hass, connection, msg):
 @callback
 def ws_subscribe(hass, connection, msg):
     """Tell the card that new results are stored. It then reloads its own selection."""
-    if (hub := _hub(hass)) is None:
+    if (hub := async_get_hub(hass)) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
     connection.subscriptions[msg["id"]] = hub.async_listen(
