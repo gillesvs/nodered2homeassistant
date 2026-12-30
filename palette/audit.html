@@ -28,7 +28,7 @@ RED.nodes.registerType('ha-flow-audit', {
     // Values written by earlier versions, safe to replace.
     const previous = ['($c := $outputData("data"); {"domain": $c.domain, "service": $c.service, "target": $c.target, "entity_id": $c.data.entity_id})'];
     // This command runs outside of a node, so it names the catalog itself.
-    const text = (key, n) => RED._("nodered2homeassistant/ha-flow-audit:notify." + key, { n });
+    const text = (key, n) => RED._("@gillevs/nodered2homeassistant/ha-flow-audit:notify." + key, { n });
     function enableActions() {
         const edits = [];
         let conflicts = 0;

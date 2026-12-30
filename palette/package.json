@@ -1,5 +1,5 @@
 {
-  "name": "nodered2homeassistant",
+  "name": "@gillevs/nodered2homeassistant",
   "version": "0.6.0",
   "description": "Trace Node-RED message routes and explain them in Home Assistant",
   "repository": {
@@ -27,5 +27,8 @@
       "ha-flow-audit": "audit.js"
     }
   },
-  "license": "MIT"
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
 }
