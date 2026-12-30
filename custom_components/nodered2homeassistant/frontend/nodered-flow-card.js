@@ -71,7 +71,7 @@ export const ENGLISH = {
     "Entrées virtuelles": "Input helpers",
     "Commandes MQTT directes": "Direct MQTT commands",
     "Requêtes HTTP": "HTTP requests",
-    "Actions HA non identifiées": "Unidentified HA actions",
+    "Nœuds Action non identifiés": "Unidentified Action nodes",
     "Autres traitements": "Other processing",
     "MQTT": "MQTT",
     "HTTP": "HTTP",
@@ -140,8 +140,8 @@ export const ENGLISH = {
     "suivi reconstitué": "trace rebuilt",
     "Aucun retour dans le délai": "No reply in time",
     "Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.": "No state change: the entity was already in this state, or the device did not react.",
-    "Effet inconnu. Relancez « Activer l’audit des actions » dans le collecteur, puis déployez, pour relier l’appel aux changements.": "Unknown effect. Click “Enable action audit” in the collector again, then deploy, to link the call to its changes.",
-    "Effet inconnu : relancez « Activer l’audit des actions » dans le collecteur, puis déployez.": "Unknown effect: click “Enable action audit” in the collector again, then deploy.",
+    "Effet inconnu. Relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez, pour relier l’appel aux changements.": "Unknown effect. Click “Enable Action node audit” in the collector again, then deploy, to link the call to its changes.",
+    "Effet inconnu : relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez.": "Unknown effect: click “Enable Action node audit” in the collector again, then deploy.",
     "Ouvrir dans Node-RED": "Open in Node-RED",
     "Pas d’action Node-RED observée": "No Node-RED action seen",
     "Entité, nœud, topic…": "Entity, node, topic…",
@@ -827,7 +827,7 @@ class NodeRedFlowCard extends HTMLElement {
         } else if (!shown.length && record.action) {
             list.push(h("li", {}, h("span", { class: "aside", style: { "grid-column": "1 / -1" } },
                 record.context ? t("Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.")
-                    : t("Effet inconnu. Relancez « Activer l’audit des actions » dans le collecteur, puis déployez, pour relier l’appel aux changements."))));
+                    : t("Effet inconnu. Relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez, pour relier l’appel aux changements."))));
         }
         const base = String(this._config.node_red_url || "").replace(/\/+$/, "");
         const target = record.path.findLast(step => step.flow) || record.path[0];
@@ -859,7 +859,7 @@ const CATEGORIES = {
     climate: "Chauffage et climatisation", water_heater: "Eau chaude", lock: "Serrures", fan: "Ventilation", valve: "Vannes",
     media_player: "Multimédia", vacuum: "Aspirateur", camera: "Caméras", siren: "Sirène", notify: "Notifications",
     scene: "Scènes", script: "Scripts", automation: "Automatisations", input_boolean: "Entrées virtuelles",
-    mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Actions HA non identifiées", other: "Autres traitements",
+    mqtt: "Commandes MQTT directes", http: "Requêtes HTTP", action: "Nœuds Action non identifiés", other: "Autres traitements",
 };
 const KINDS = { mqtt: "MQTT", http: "HTTP", ha: "Home Assistant", inject: "Minuterie ou inject", other: "Autre" };
 const RESULTS = { problem: "Anomalies", confirmed: "Changement confirmé", unconfirmed: "Sans changement constaté" };
@@ -1145,7 +1145,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
         const verdict = effects.length ? t("Confirmé : Home Assistant attribue ces changements à cet appel.")
             : record.stage !== "returned" ? "" : record.context ? t("Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.")
                 : record.outputType === "mqtt out" ? t("Message envoyé en MQTT. Home Assistant ne peut pas confirmer son effet.")
-                    : record.action ? t("Effet inconnu : relancez « Activer l’audit des actions » dans le collecteur, puis déployez.") : "";
+                    : record.action ? t("Effet inconnu : relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez.") : "";
         const base = String(this._config.node_red_url || "").replace(/\/+$/, "");
         const target = record.path.at(-1);
         return h("div", {}, h("div", { class: "lanes3 head" }, h("span", {}, t("Origine")), h("span", {}, "Node-RED"), h("span", {}, t("Maison"))), steps,
