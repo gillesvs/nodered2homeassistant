@@ -157,7 +157,6 @@ async def test_partial_record_is_completed(hass, entry, hass_ws_client):  # noqa
     release.set()
     await tick(hass)
     assert [r["stage"] for r in (await query(client, entity="tts.a"))["records"]] == ["returned"]
-    assert [r["stage"] for r in hass.states.get("sensor.node_red_audit").attributes["records"]] == ["returned"]
 
 
 async def test_errors_never_leak_a_value(hass, entry, hass_ws_client):  # noqa: F811

@@ -13,7 +13,7 @@ Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Hom
 Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQTT ni Node-RED ne sont nécessaires.
 
 1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
-2. Dans HACS, ajouter [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**, télécharger et redémarrer Home Assistant. Ajouter ensuite **nodered2homeassistant** dans **Appareils et services**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
+2. Dans HACS, rechercher **nodered2homeassistant**, télécharger et redémarrer Home Assistant. Ajouter ensuite **nodered2homeassistant** dans **Appareils et services**. Si HACS ne le trouve pas, ajouter d’abord [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
 3. Installer **@gillevs/nodered2homeassistant** dans le gestionnaire de palettes Node-RED. Ses nœuds apparaissent dans la catégorie du même nom. Ajouter un seul **Audit HA global** relié à **mqtt out** avec le champ topic vide.
 4. Dans le collecteur, choisir le périmètre, le filtre et le délai. Cliquer sur **Activer l’audit des nœuds Action** pour récupérer le service et les cibles résolues des nœuds Action de Home Assistant, puis déployer. Réutiliser ce bouton après un ajout ou un import de nœuds Action. Les sorties existantes sont conservées et les conflits sont signalés.
 5. Ajouter les cartes **nodered2homeassistant : journal d’audit** et **nodered2homeassistant : explication d’une entité** à un tableau de bord. L’intégration les charge elle-même, sans ressource à déclarer. Pour une page dédiée, coller [la vue d’audit](dashboard/audit.yaml) dans l’éditeur de configuration brute d’un tableau de bord vide.
@@ -185,7 +185,11 @@ L’option **Suivre les automatisations et scripts Home Assistant** permet de d�
 
 ## Historique
 
-La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Seuls les administrateurs peuvent le lire, comme les traces de Home Assistant : les cartes affichent un message aux autres utilisateurs. `sensor.node_red_audit`, visible de tous, ne donne que le nombre de bilans sur 24 heures.
+
+### Mise à niveau depuis 0.9.0
+
+Mettre à jour l’intégration, redémarrer, puis recharger la page. L’historique est maintenant réservé aux administrateurs et `sensor.node_red_audit` n’a plus d’attribut `records`. La palette n’a pas changé.
 
 ### Mise à niveau depuis 0.9
 
@@ -220,7 +224,7 @@ Mettre à jour l’intégration et redémarrer. La base est convertie au démarr
 
 ### Mise à niveau depuis 0.3
 
-Mettre à jour l’intégration et la palette, redémarrer, puis cliquer sur **Activer l’audit des nœuds Action** et déployer. Les 100 bilans existants sont importés. L’état de `sensor.node_red_audit` devient le nombre de bilans sur 24 heures et son attribut `records` se limite aux 20 derniers.
+Mettre à jour l’intégration et la palette, redémarrer, puis cliquer sur **Activer l’audit des nœuds Action** et déployer. Les 100 bilans existants sont importés. L’état de `sensor.node_red_audit` devient le nombre de bilans sur 24 heures.
 
 ### Mise à niveau depuis 0.1 ou 0.2
 
@@ -242,7 +246,7 @@ Le délai est réglable de 1 seconde à 24 heures (30 secondes par défaut). « 
 
 Le périmètre HA évite la construction des parcours sans chemin câblé vers un nœud Action ou un audit manuel. Quand la configuration contient des liaisons dynamiques, des sous-flows ou des gestionnaires Catch/Complete, il conserve le suivi des fils pour garder les origines inter-onglets. Seuls les appels HA produisent alors automatiquement un bilan. Le mode complet observe les fils de tous les onglets actifs.
 
-Chaque parcours est limité à son origine et ses 63 dernières étapes. Le détail des bilans du capteur est exclu de Recorder. Le nœud manuel **Audit HA** reste disponible pour ajouter des observations explicites, indépendantes du filtre global.
+Chaque parcours est limité à son origine et ses 63 dernières étapes. Le nœud manuel **Audit HA** reste disponible pour ajouter des observations explicites, indépendantes du filtre global.
 
 ## Compatibilité
 

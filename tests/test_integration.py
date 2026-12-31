@@ -66,12 +66,26 @@ async def test_keeps_more_than_100_records_and_survives_a_reload(hass, entry, ha
     assert len((await query(client))["records"]) == 250
     state = hass.states.get("sensor.node_red_audit")
     assert state.state == "250"
-    assert len(state.attributes["records"]) == 20
+    assert "records" not in state.attributes
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert len((await query(client))["records"]) == 250
     limited = await query(client, limit=10)
     assert len(limited["records"]) == 10 and limited["truncated"]
+
+
+@pytest.mark.parametrize("command", [
+    {"type": "records", "start": "2026-01-01T00:00:00+00:00"},
+    {"type": "entities", "start": "2026-01-01T00:00:00+00:00"},
+    {"type": "summary", "edges": [0, 1]},
+    {"type": "record", "record": "any"},
+    {"type": "subscribe"},
+])
+async def test_history_is_for_administrators(hass, entry, hass_ws_client, hass_read_only_access_token, command):
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json_auto_id({**command, "type": f"{DOMAIN}/{command['type']}"})
+    answer = await client.receive_json()
+    assert not answer["success"] and answer["error"]["code"] == "unauthorized"
 
 
 async def test_context_proves_the_change_before_and_after_the_record(hass, entry, hass_ws_client):

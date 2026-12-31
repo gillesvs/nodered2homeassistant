@@ -13,7 +13,7 @@ Follow what acts on your home: Node-RED flows, Home Assistant automations and sc
 For automations and scripts only, step 2 and step 5 are enough: neither MQTT nor Node-RED is needed.
 
 1. Connect Node-RED and the MQTT integration of Home Assistant to the same broker. Allow Node-RED to publish to `nodered_audit/v1/records` and Home Assistant to read this topic.
-2. In HACS, add [this repository](https://github.com/gillesvs/nodered2homeassistant) as a custom repository of type **Integration**, download it and restart Home Assistant. Then add **nodered2homeassistant** in **Devices & services**. To install by hand, copy `custom_components/nodered2homeassistant` to the `custom_components` folder of your configuration.
+2. In HACS, search for **nodered2homeassistant**, download it and restart Home Assistant. Then add **nodered2homeassistant** in **Devices & services**. If HACS does not find it, first add [this repository](https://github.com/gillesvs/nodered2homeassistant) as a custom repository of type **Integration**. To install by hand, copy `custom_components/nodered2homeassistant` to the `custom_components` folder of your configuration.
 3. Install **@gillevs/nodered2homeassistant** from the Node-RED palette manager. Its nodes appear in the category of the same name. Add a single **Global HA audit** node wired to an **mqtt out** node with an empty topic.
 4. In the collector, choose the scope, the filter and the timeout. Click **Enable Action node audit** to capture the service and the resolved targets of Home Assistant Action nodes, then deploy. Use this button again after adding or importing Action nodes. Existing outputs are kept and conflicts are reported.
 5. Add the **nodered2homeassistant: audit journal** and **nodered2homeassistant: explain an entity** cards to a dashboard. The integration loads them itself: there is no resource to declare. For a dedicated page, paste [the audit view](dashboard/audit.yaml) into the raw configuration editor of an empty dashboard.
@@ -185,11 +185,12 @@ The option **Follow Home Assistant automations and scripts** turns this off.
 
 ## History
 
-The options of the integration set how long records are kept, from 1 to 90 days. They are stored in `nodered2homeassistant.db`, next to your configuration, with a cap of 200,000 records. Home Assistant backups include this file: writes pause during the copy, then resume without loss. Removing the integration also deletes this history. Any user logged in to Home Assistant can read it.
+The options of the integration set how long records are kept, from 1 to 90 days. They are stored in `nodered2homeassistant.db`, next to your configuration, with a cap of 200,000 records. Home Assistant backups include this file: writes pause during the copy, then resume without loss. Removing the integration also deletes this history. Only administrators can read it, as for the traces of Home Assistant: the cards show a message to other users. `sensor.node_red_audit`, visible to everyone, only gives the number of records over 24 hours.
 
 ## Upgrade
 
-- **From 0.9**: update the integration, restart, then reload the page. The palette has not changed. The database is converted at startup: you cannot go back to 0.9 afterwards without deleting `nodered2homeassistant.db`. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
+- **From 0.9.1**: update the integration, restart, then reload the page. The palette has not changed. The database is converted at startup: you cannot go back to 0.9 afterwards without deleting `nodered2homeassistant.db`. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
+- **From 0.9.0**: update the integration, restart, then reload the page. The history is now for administrators only, and `sensor.node_red_audit` no longer has a `records` attribute. The palette has not changed.
 - **From 0.8**: update the integration and the palette, restart both, then reload the pages. Your **HA audit** nodes keep working as they are: **HA action** is now called **Description**, and **Target** is called **HA entity**.
 - **From 0.7**: update the integration, restart, then reload the page. The palette has not changed.
 - **From 0.6**: update the integration and restart. Automations and scripts are followed from then on. Update the palette too, to link automations to the Node-RED flows they start. The database is converted at startup: you cannot go back to 0.6 afterwards without deleting `nodered2homeassistant.db`. If you add MQTT later, reload the integration.
@@ -202,7 +203,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
   In Home Assistant, the integration takes its new name by itself. History, settings, sensor and dashboards are kept. Reload the page if the “Calendar” view does not appear.
 - **From 0.4**: update the integration and restart. The database is converted at startup. You cannot go back to 0.4 afterwards without deleting `nodered2homeassistant.db`. Since 0.4, only the languages of the palette have changed.
-- **From 0.3**: update the integration and the palette, restart, then click **Enable Action node audit** and deploy. The 100 existing records are imported. The state of `sensor.node_red_audit` becomes the number of records over 24 hours, and its `records` attribute is limited to the last 20.
+- **From 0.3**: update the integration and the palette, restart, then click **Enable Action node audit** and deploy. The 100 existing records are imported. The state of `sensor.node_red_audit` becomes the number of records over 24 hours.
 - **From 0.1 or 0.2**: the Home Assistant domain becomes `nodered2homeassistant`. Back up your configuration, remove the old **Node-RED Flow Audit** entry of the `nodered_audit` domain, install the new integration and add it from **Devices & services**. After a manual installation, also delete the old `custom_components/nodered_audit` folder. Existing records are imported. The MQTT topic and the manual audit node stay compatible.
 
 ## Choose how much to audit
@@ -223,7 +224,7 @@ The timeout goes from 1 second to 24 hours (30 seconds by default). “No reply�
 
 The Home Assistant scope does not build routes that have no wired path to an Action node or a manual audit. When the configuration contains dynamic links, subflows or Catch/Complete nodes, it keeps following the wires to preserve origins across tabs. Only HA calls then produce a record automatically. Full mode observes the wires of all active tabs.
 
-Each route is limited to its origin and its last 63 steps. The details of the sensor are excluded from Recorder. The manual **HA audit** node remains available to add explicit observations, whatever the global filter.
+Each route is limited to its origin and its last 63 steps. The manual **HA audit** node remains available to add explicit observations, whatever the global filter.
 
 ## Compatibility
 

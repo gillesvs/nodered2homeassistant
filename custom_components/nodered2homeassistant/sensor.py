@@ -1,4 +1,4 @@
-"""Number of results over the last 24 hours."""
+"""Number of results over the last 24 hours. Every user can read a state: never add details here."""
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import callback
@@ -16,7 +16,6 @@ class AuditSensor(SensorEntity):
     _attr_icon = "mdi:sitemap-outline"
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _unrecorded_attributes = frozenset({"records"})
 
     def __init__(self, hub):
         self._hub = hub
@@ -31,8 +30,3 @@ class AuditSensor(SensorEntity):
     @property
     def native_value(self):
         return self._hub.last_day
-
-    @property
-    def extra_state_attributes(self):
-        """The newest results only. The card reads the whole history from the database."""
-        return {"records": list(self._hub.recent)}

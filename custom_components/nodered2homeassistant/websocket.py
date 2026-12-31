@@ -1,4 +1,7 @@
-"""WebSocket commands used by the dashboard card."""
+"""WebSocket commands used by the dashboard cards.
+
+Records hold trace data. Like the trace commands of Home Assistant, they are for administrators only.
+"""
 
 import voluptuous as vol
 
@@ -66,6 +69,7 @@ def _filters(msg):
     vol.Optional("limit", default=500): vol.All(int, vol.Range(min=1, max=2000)),
     **FILTERS,
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_records(hass, connection, msg):
     start = dt_util.parse_datetime(msg["start"])
@@ -85,6 +89,7 @@ async def ws_records(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/entities", vol.Required("start"): str,
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_entities(hass, connection, msg):
     """List what can be explained in this period, for the filters of the card."""
@@ -106,6 +111,7 @@ EDGES = vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200))
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/summary", vol.Required("edges"): EDGES, **FILTERS,
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_summary(hass, connection, msg):
     await _count(hass, connection, msg, "async_summary")
@@ -148,6 +154,7 @@ async def ws_proofs(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/record", vol.Required("record"): str,
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_record(hass, connection, msg):
     hub = async_get_hub(hass)
@@ -160,6 +167,7 @@ async def ws_record(hass, connection, msg):
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@websocket_api.require_admin
 @callback
 def ws_subscribe(hass, connection, msg):
     """Tell the card that new results are stored. It then reloads its own selection."""
