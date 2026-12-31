@@ -1,7 +1,7 @@
 """Receive audit records, link them to Home Assistant changes and store them."""
 
 import asyncio
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from datetime import timedelta
 import json
 import logging
@@ -26,7 +26,6 @@ RESERVED = ("engine", "run", "parent", "item")
 # State changes wait here until the matching record arrives, usually within milliseconds.
 MAX_CONTEXTS = 1000
 MAX_CHANGES = 50
-RECENT = 20
 
 # TargetSelection replaced TargetSelectorData in Home Assistant 2026.
 Selection = getattr(target_helper, "TargetSelection", None) or target_helper.TargetSelectorData
@@ -77,7 +76,6 @@ class AuditHub:
     def __init__(self, hass, entry):
         self.hass = hass
         self.retention = timedelta(days=entry.options.get(CONF_RETENTION, DEFAULT_RETENTION))
-        self.recent = deque(maxlen=RECENT)
         self.last_day = 0
         self._changes = OrderedDict()
         self._known = OrderedDict()
@@ -94,10 +92,6 @@ class AuditHub:
         self.db = await self.hass.async_add_executor_job(AuditDatabase, self.hass.config.path(DATABASE))
         await self._import_legacy()
         await self._maintain()
-        rows, _ = await self.hass.async_add_executor_job(
-            self.db.search, 0, dt_util.utcnow().timestamp() + 86400, {}, RECENT
-        )
-        self.recent.extend(rows)
         self._unsubscribe = [
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed, event_filter=self._from_user),
             async_track_time_interval(self.hass, self._maintain, timedelta(hours=1)),
@@ -162,12 +156,6 @@ class AuditHub:
             return
         observed, row = parsed
         self._rows.append((observed, row, self.resolve(row)))
-        attempt = row.get("attempt")
-        if attempt and row["stage"] in ("returned", "error"):
-            stale = [r for r in self.recent if r.get("attempt") == attempt and r["stage"] == "timeout"]
-            for old in stale:
-                self.recent.remove(old)
-        self.recent.appendleft(row)
         if context := row.get("context"):
             self._known[context] = True
             self._effects += self._changes.pop(context, [])
@@ -176,14 +164,10 @@ class AuditHub:
         self._schedule_flush()
 
     @callback
-    def async_add(self, observed, row, update):
+    def async_add(self, observed, row):
         """Store a record made from an automation or a script. Return the entities it targets."""
         entities = self.resolve(row)
         self._rows.append((observed, row, entities))
-        if update:
-            self.recent = deque((row if r["record"] == row["record"] else r for r in self.recent), maxlen=RECENT)
-        else:
-            self.recent.appendleft(row)
         self._schedule_flush()
         return entities
 
