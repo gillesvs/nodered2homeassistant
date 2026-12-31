@@ -78,6 +78,8 @@ async def test_keeps_more_than_100_records_and_survives_a_reload(hass, entry, ha
     {"type": "records", "start": "2026-01-01T00:00:00+00:00"},
     {"type": "entities", "start": "2026-01-01T00:00:00+00:00"},
     {"type": "summary", "edges": [0, 1]},
+    {"type": "rooms", "edges": [0, 1]},
+    {"type": "proofs", "start": 0, "end": 1, "entities": ["light.any"]},
     {"type": "record", "record": "any"},
     {"type": "subscribe"},
 ])
