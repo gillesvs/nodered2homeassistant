@@ -120,6 +120,7 @@ async def ws_summary(hass, connection, msg):
 @websocket_api.websocket_command({
     vol.Required("type"): f"{DOMAIN}/rooms", vol.Required("edges"): EDGES, **FILTERS,
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_rooms(hass, connection, msg):
     await _count(hass, connection, msg, "async_rooms")
@@ -142,6 +143,7 @@ async def _count(hass, connection, msg, method):
     vol.Required("entities"): vol.All([str], vol.Length(max=5000)),
     vol.Optional("links", default={}): vol.All({str: str}, vol.Length(max=1000)),
 })
+@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_proofs(hass, connection, msg):
     """Help the card find the changes that no recorded action explains."""
