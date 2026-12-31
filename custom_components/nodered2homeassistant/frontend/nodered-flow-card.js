@@ -92,6 +92,7 @@ export const ENGLISH = {
     "Minuterie ou inject": "Timer or inject",
     "Autre": "Other",
     "Anomalies": "Problems",
+    "L’historique d’audit est réservé aux administrateurs.": "The audit history is for administrators only.",
     "Changement confirmé": "Confirmed change",
     "Sans changement constaté": "No change seen",
     "{0} événements": "{0} events",
@@ -721,7 +722,8 @@ class NodeRedFlowCard extends HTMLElement {
             this._error = undefined;
         } catch (error) {
             if (this._request !== request) return;
-            this._error = error?.code === "unknown_command" || error?.code === "not_found"
+            this._error = error?.code === "unauthorized" ? t("L’historique d’audit est réservé aux administrateurs.")
+                : error?.code === "unknown_command" || error?.code === "not_found"
                 ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
                 : t`Lecture de l’historique impossible : ${error?.message || error}`;
         }
@@ -1184,7 +1186,8 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             this._error = undefined;
         } catch (error) {
             if (this._request !== request) return;
-            this._error = error?.code === "unknown_command" || error?.code === "not_found"
+            this._error = error?.code === "unauthorized" ? t("L’historique d’audit est réservé aux administrateurs.")
+                : error?.code === "unknown_command" || error?.code === "not_found"
                 ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
                 : t`Lecture de l’historique impossible : ${error?.message || error}`;
         }

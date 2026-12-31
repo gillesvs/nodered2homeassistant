@@ -505,7 +505,7 @@ class RunTracker:
             row["error"] = clean_error(error)
         if entry:
             row["item"] = {"domain": session.kind, "id": entry.unique_id}
-        entities = self.hub.async_add(at.timestamp(), row, update=known is not None)
+        entities = self.hub.async_add(at.timestamp(), row)
         session.calls[record] = (at.timestamp(), frozenset(entities), stage)
 
     def _attribute(self, session, change):
