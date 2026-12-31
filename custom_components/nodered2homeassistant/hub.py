@@ -322,6 +322,9 @@ class AuditHub:
     async def async_rooms(self, edges, filters):
         return await self.hass.async_add_executor_job(self.db.rooms, edges, self._prepare(filters), self._areas(filters))
 
+    async def async_proofs(self, *args):
+        return await self.hass.async_add_executor_job(self.db.proofs, *args)
+
     async def async_entities(self, *args):
         return await self.hass.async_add_executor_job(self.db.entities, *args)
 

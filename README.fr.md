@@ -93,7 +93,7 @@ Le journal contient l’activité de Node-RED, des automatisations et des script
 
 ## Explorateur d’audit, pour grand écran
 
-![Explorateur d’audit : pièces dans le temps, qui agit, piste d’audit et détail d’un événement](docs/explorer-card.fr.png)
+![Explorateur d’audit : pièces dans le temps, qui agit, piste d’audit et détail d’un événement](docs/explorer.fr.png)
 
 `custom:nodered-explorer-card` montre tout côte à côte sur un ordinateur. La placer seule dans une vue de type **Panneau**, sur un écran d’au moins 1 000 pixels de large :
 
@@ -102,7 +102,31 @@ Le journal contient l’activité de Node-RED, des automatisations et des script
 - **Piste d’audit** : heure, pièce, action, auteur, déclencheur et résultat de chaque événement. Les flèches haut et bas du clavier passent d’un événement à l’autre.
 - **Détail** : toute la chaîne dessinée comme un flux, puis chaque étape avec son heure à la milliseconde, l’entité, le topic MQTT et la durée. Les flèches passent d’une exécution à l’autre de la même séquence.
 
-Elle a les mêmes filtres que le journal. Options : `title`, `hours` (24, 168 ou 720), `area`, `topics` et `node_red_url`.
+Options : `title`, `hours` (24, 168 ou 720), `area`, `topics` et `node_red_url`.
+
+### Filtres de l’explorateur
+
+Il a les filtres du journal, et cinq de plus. Tous se combinent :
+
+| Filtre | Ce qu’il garde |
+| --- | --- |
+| **Afficher : Changements inexpliqués** | Les changements d’état qu’aucune action enregistrée n’explique. Voir plus bas |
+| **Heure de la journée** | Nuit, matin, après-midi, soirée, ou vos propres heures, chaque jour de la période |
+| **Personne** | Ce qu’un compte Home Assistant a lancé directement, par exemple un script, et tout ce qui a suivi |
+| **Répétition** | Les entités trop souvent sollicitées : 3 fois en 1 minute, 4 fois en 10 minutes ou 10 fois en 1 heure |
+| **Durée** | Les actions de plus de 1 seconde à 5 minutes, du déclencheur au résultat ou au premier changement. Les attentes voulues par le flux, comme un nœud delay, ne comptent pas |
+
+Ici, **Nuit** et **4 fois en 10 min** révèlent ensemble une lumière de jardin qui s’allume et s’éteint sans cesse :
+
+![Explorateur filtré sur la nuit et les répétitions : une lumière de jardin change six fois en dix minutes](docs/explorer-filters.fr.png)
+
+### Changements inexpliqués
+
+![Changements inexpliqués : pièces dans le temps, origine d’après le journal et détail d’un changement](docs/explorer-changes.fr.png)
+
+Cette vue compare le journal de Home Assistant aux actions enregistrées, et garde ce que rien n’explique : un interrupteur mural, l’application d’un fabricant, un tableau de bord, un délai interne. Quand le journal nomme un compte ou une automatisation, c’est l’origine affichée, et le filtre **Personne** s’y applique. Le détail liste les actions enregistrées dans la même pièce dans les deux minutes précédentes.
+
+Elle couvre ce qui se commande : lumières, interrupteurs, volets, serrures, alarme, chauffage, ventilation, vannes, multimédia, aspirateurs, sirènes, humidificateurs et entrées virtuelles, pas les capteurs. Elle remonte aussi loin que l’enregistreur de Home Assistant, 10 jours par défaut, et ignore les entités qui en sont exclues.
 
 ### Pièces
 
@@ -165,7 +189,7 @@ La durée de conservation se règle de 1 à 90 jours dans les options de l’int
 
 ### Mise à niveau depuis 0.9
 
-Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé. Pour essayer la grande carte, ajouter une vue de type **Panneau** avec `custom:nodered-explorer-card`.
+Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé. La base est convertie au démarrage : le retour à 0.9 demande ensuite de supprimer `nodered2homeassistant.db`. Pour essayer la grande carte, ajouter une vue de type **Panneau** avec `custom:nodered-explorer-card`.
 
 ### Mise à niveau depuis 0.8
 

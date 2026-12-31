@@ -345,6 +345,58 @@ async def test_rooms(hass, entry, hass_ws_client):
     assert (await summary(client, [now - 7200, now + 60], areas=[lounge]))["total"] == [2]
 
 
+async def test_time_repetition_and_slowness(hass, entry, hass_ws_client):
+    now = dt_util.utcnow()
+
+    def at(minutes, **extra):
+        moment = (now - timedelta(minutes=minutes)).isoformat()
+        return row(**{"observed": moment, "started": moment, **extra})
+
+    waited = at(200, entity="light.attente", started=(now - timedelta(minutes=202)).isoformat())
+    waited["path"][0].update(type="delay", at=0)
+    waited["path"][1]["at"] = 119000
+    slow = Context(user_id="node-red")
+    await send(
+        hass, *(at(minutes) for minutes in (10, 12, 14, 60)), at(11, entity="light.autre"),
+        waited, at(300, entity="light.lente", started=(now - timedelta(minutes=300, seconds=8)).isoformat()),
+        at(400, entity="light.effet", context=slow.id),
+    )
+    hass.states.async_set("light.effet", "on", context=slow)
+    await send(hass)
+    client = await hass_ws_client(hass)
+
+    async def entities(**extra):
+        return sorted(r["entity"] for r in (await query(client, **extra))["records"])
+
+    ts = now.timestamp()
+    assert await entities(windows=[[ts - 13 * 60, ts], [ts - 305 * 60, ts - 290 * 60]]) == ["light.autre", "light.lente", "light.salon", "light.salon"]
+    # Three times in five minutes. The isolated action and the other light stay out.
+    assert await entities(repeat=[3, 300]) == ["light.salon"] * 3
+    assert await entities(repeat=[4, 300]) == []
+    assert (await summary(client, [ts - 7200, ts + 60], repeat=[3, 300]))["total"] == [3]
+    # A wait asked by the flow is not slowness. A late change is.
+    assert await entities(slower=5) == ["light.effet", "light.lente"]
+    assert [r["took"] for r in (await query(client, entity="light.attente"))["records"]] == [1.0]
+
+
+async def test_proofs(hass, entry, hass_ws_client):
+    proven = Context(user_id="node-red")
+    hass.states.async_set("light.a", "on", context=proven)
+    await send(
+        hass, row(entity="light.a", context=proven.id), row(entity="light.b"), row(entity="light.b", stage="error"),
+        row(entity="light.c"), row(action="", entity="", outputType="mqtt out", outputTopic="z2m/a/set"),
+    )
+    client = await hass_ws_client(hass)
+    now = dt_util.utcnow().timestamp()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/proofs", "start": now - 60, "end": now + 60,
+                                    "entities": ["light.a", "light.b"], "links": {"z2m/a/set": "light.a"}})
+    result = (await client.receive_json())["result"]
+    assert [(entity, new) for entity, _, new in result["effects"]] == [("light.a", "on")]
+    assert sorted((entity, action) for entity, _, _, action in result["actions"]) == [
+        ("light.a", ""), ("light.a", "light.turn_on"), ("light.b", "light.turn_on")]
+    assert not result["truncated"]
+
+
 async def test_reported_actions(hass, entry, hass_ws_client):
     def reported(**extra):
         item = flow_row(**extra)

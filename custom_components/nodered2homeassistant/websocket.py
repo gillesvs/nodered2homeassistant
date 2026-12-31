@@ -7,7 +7,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .database import RESULTS, classify
+from .database import RESULTS, classify, took
 from .hub import STAGES, async_get_hub
 
 
@@ -19,13 +19,13 @@ def _compact(row):
     return {
         **{k: row[k] for k in keep if row.get(k) not in (None, "", [])},
         "first": path[0], "last": path[-1], "steps": len(path) + (row.get("omitted") or 0),
-        "sequence": classify(row)[3],
+        "sequence": classify(row)[3], "took": took(row),
     }
 
 
 @callback
 def async_register(hass):
-    for command in (ws_records, ws_entities, ws_summary, ws_rooms, ws_record, ws_subscribe):
+    for command in (ws_records, ws_entities, ws_summary, ws_rooms, ws_proofs, ws_record, ws_subscribe):
         websocket_api.async_register_command(hass, command)
 
 
@@ -43,6 +43,12 @@ FILTERS = {
     vol.Optional("engine"): vol.In(("nodered", "automation", "script", "mixed")),
     vol.Optional("sequence"): str,
     vol.Optional("result"): vol.In(list(RESULTS)),
+    # Hours of the day, already turned into periods by the card, which knows the time zone.
+    vol.Optional("windows"): vol.All([vol.All([vol.Coerce(float)], vol.Length(min=2, max=2))], vol.Length(min=1, max=400)),
+    vol.Optional("person"): str,
+    # How many times, within how many seconds.
+    vol.Optional("repeat"): vol.All([vol.All(int, vol.Range(min=2, max=86400))], vol.Length(min=2, max=2)),
+    vol.Optional("slower"): vol.All(vol.Coerce(float), vol.Range(min=0)),
     vol.Optional("search"): vol.All(str, vol.Length(max=100)),
     vol.Optional("search_entities"): vol.All([str], vol.Length(max=100)),
 }
@@ -121,6 +127,22 @@ async def _count(hass, connection, msg, method):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
     connection.send_result(msg["id"], await getattr(hub, method)(msg["edges"], _filters(msg)))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/proofs",
+    vol.Required("start"): vol.Coerce(float),
+    vol.Required("end"): vol.Coerce(float),
+    vol.Required("entities"): vol.All([str], vol.Length(max=5000)),
+    vol.Optional("links", default={}): vol.All({str: str}, vol.Length(max=1000)),
+})
+@websocket_api.async_response
+async def ws_proofs(hass, connection, msg):
+    """Help the card find the changes that no recorded action explains."""
+    if (hub := async_get_hub(hass)) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
+        return
+    connection.send_result(msg["id"], await hub.async_proofs(msg["start"], msg["end"], msg["entities"], msg["links"]))
 
 
 @websocket_api.websocket_command({

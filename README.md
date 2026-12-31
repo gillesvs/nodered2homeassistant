@@ -93,7 +93,7 @@ The journal contains the activity of Node-RED, automations and scripts. To expla
 
 ## Audit explorer, for a large screen
 
-![Audit explorer: rooms over time, who acts, audit trail and detail of one event](docs/explorer-card.en.png)
+![Audit explorer: rooms over time, who acts, audit trail and detail of one event](docs/explorer.en.png)
 
 `custom:nodered-explorer-card` shows everything side by side on a computer. Put it alone in a view of type **Panel**, on a screen at least 1,000 pixels wide:
 
@@ -102,7 +102,31 @@ The journal contains the activity of Node-RED, automations and scripts. To expla
 - **Audit trail**: time, room, action, author, trigger and result of each event. The up and down arrows of the keyboard move from one event to the next.
 - **Detail**: the whole chain drawn like a flow, then each step with its time to the millisecond, the entity, the MQTT topic and the duration. The arrows move between runs of the same sequence.
 
-It has the same filters as the journal. Options: `title`, `hours` (24, 168 or 720), `area`, `topics` and `node_red_url`.
+Options: `title`, `hours` (24, 168 or 720), `area`, `topics` and `node_red_url`.
+
+### Filters of the explorer
+
+It has the filters of the journal, and five more. They all combine:
+
+| Filter | What it keeps |
+| --- | --- |
+| **Show: Unexplained changes** | State changes that no recorded action explains. See below |
+| **Time of day** | Night, morning, afternoon, evening, or your own hours, every day of the period |
+| **Person** | What a Home Assistant account started directly, such as a script, and everything that followed |
+| **Repeat** | Entities acted on too often: 3 times in 1 minute, 4 times in 10 minutes or 10 times in 1 hour |
+| **Duration** | Actions slower than 1 second to 5 minutes, from the trigger to the result or to the first change. Waits asked by the flow, such as a delay node, do not count |
+
+Here, **Night** and **4 times in 10 min** together reveal a garden light that keeps switching on and off:
+
+![Explorer filtered on the night and on repeated actions: a garden light switches on and off six times in ten minutes](docs/explorer-filters.en.png)
+
+### Unexplained changes
+
+![Unexplained changes: rooms over time, origin given by the logbook, and detail of one change](docs/explorer-changes.en.png)
+
+This view compares the logbook of Home Assistant with the recorded actions, and keeps what nothing explains: a wall switch, a vendor app, a dashboard, an internal timer. When the logbook names an account or an automation, it is shown as the origin, and the **Person** filter applies to it. The detail lists the actions recorded in the same room in the two minutes before.
+
+It covers what can be acted on: lights, switches, covers, locks, alarm, climate, fans, valves, media players, vacuums, sirens, humidifiers and input booleans, not sensors. It goes back as far as the recorder of Home Assistant, 10 days by default, and does not include entities excluded from it.
 
 ### Rooms
 
@@ -165,7 +189,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 ## Upgrade
 
-- **From 0.9**: update the integration, restart, then reload the page. The palette has not changed. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
+- **From 0.9**: update the integration, restart, then reload the page. The palette has not changed. The database is converted at startup: you cannot go back to 0.9 afterwards without deleting `nodered2homeassistant.db`. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
 - **From 0.8**: update the integration and the palette, restart both, then reload the pages. Your **HA audit** nodes keep working as they are: **HA action** is now called **Description**, and **Target** is called **HA entity**.
 - **From 0.7**: update the integration, restart, then reload the page. The palette has not changed.
 - **From 0.6**: update the integration and restart. Automations and scripts are followed from then on. Update the palette too, to link automations to the Node-RED flows they start. The database is converted at startup: you cannot go back to 0.6 afterwards without deleting `nodered2homeassistant.db`. If you add MQTT later, reload the integration.
