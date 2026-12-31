@@ -103,7 +103,18 @@ test("the search ignores accents, case and word order", () => {
     assert.deepEqual(ids(""), ["light.salon", "switch.entree_ext", "light.entree"]);
     assert.equal(card.familyOf("light.a"), "light");
     assert.equal(card.familyOf("z2m/a/set"), "mqtt");
-    assert.deepEqual(card.lanes([record(T, { effects: [{ entity: "switch.b" }] })], 5, "switch").map(l => l.id), ["switch.b"]);
+    assert.deepEqual(card.lanes([record(T, { effects: [{ entity: "switch.b" }] })], 5, id => id.startsWith("switch.")).map(l => l.id), ["switch.b"]);
+});
+
+test("rooms come from the entity, else from its device, and floors gather rooms", () => {
+    const hass = {
+        entities: { "light.a": { area_id: "kitchen" }, "light.b": { device_id: "d" }, "light.c": {} }, devices: { d: { area_id: "lounge" } },
+        areas: { kitchen: { area_id: "kitchen", floor_id: "ground" }, lounge: { area_id: "lounge", floor_id: "ground" }, attic: { area_id: "attic" } },
+    };
+    assert.deepEqual(["light.a", "light.b", "light.c", "light.x"].map(id => card.roomOf(hass, id)), ["kitchen", "lounge", "", ""]);
+    assert.equal(card.roomOf({}, "light.a"), "");
+    assert.deepEqual(["area:attic", "floor:ground", "none"].map(room => card.areasOf(hass, room)), [["attic"], ["kitchen", "lounge"], [""]]);
+    assert.deepEqual(card.matching([{ id: "light.a", name: "Spot", room: "Entrée", count: 1 }], "entree spot").length, 1);
 });
 
 test("every French text has an English version", () => {

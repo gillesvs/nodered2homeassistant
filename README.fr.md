@@ -2,9 +2,9 @@
 
 [English](README.md) | Français
 
-Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Home Assistant, ou un mélange des deux. La palette publie les résultats de Node-RED sur MQTT. L’intégration lit elle-même les automatisations et les scripts. Elle conserve le tout 7 jours par défaut et fournit deux cartes qui répondent à « pourquoi cette lumière s’est allumée ? ».
+Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Home Assistant, ou un mélange des deux. La palette publie les résultats de Node-RED sur MQTT. L’intégration lit elle-même les automatisations et les scripts. Elle conserve le tout 7 jours par défaut et fournit trois cartes qui répondent à « pourquoi cette lumière s’est allumée ? ».
 
-![Carte Flux Node-RED](docs/card.fr.png)
+![Carte Flux Node-RED](docs/why-card.fr.png)
 
 ## Installation
 
@@ -74,29 +74,48 @@ Les cartes et la palette existent en français et en anglais. Les cartes suivent
 
 ## Journal d’audit
 
-![Carte Journal d’audit Node-RED](docs/journal.fr.png)
+![Carte Journal d’audit Node-RED](docs/journal-card.fr.png)
 
 `custom:nodered-audit-card` parcourt tout l’historique conservé, sans limite de nombre :
 
 - **Période** : 24 heures, 7 jours, 30 jours ou deux dates. Toucher une barre de l’histogramme zoome sur ce jour, puis sur ces heures.
-- **Filtres** : moteur (Node-RED, automatisations, scripts ou mixte), type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
+- **Filtres** : pièce ou étage entier, moteur (Node-RED, automatisations, scripts ou mixte), type d’événement, origine (MQTT, HTTP, Home Assistant, inject), flux, résultat et recherche libre. Chaque choix indique le nombre d’événements correspondants.
 - **Calendrier** : la vue « Calendrier » remplace l’histogramme par une grille de jours et de tranches de deux heures. Toucher une case liste ses événements. Les cases rouges contiennent une anomalie.
 - **Séquence** : toucher un événement affiche son déroulé, de l’origine à la maison, avec l’heure de chaque étape. Les flèches passent d’une exécution à l’autre de la même séquence.
 
-![Vue calendrier](docs/calendar.fr.png)
+![Vue calendrier](docs/calendar-card.fr.png)
 
 Résultat « Changement confirmé » : Home Assistant attribue un changement d’état à l’appel. « Sans changement constaté » : le nœud Action a répondu sans rien changer, souvent parce que l’entité était déjà dans l’état demandé.
 
-Options : `title`, `hours` (24, 168 ou 720), `view` (`bars` ou `calendar`), `flow` (flux affiché à l’ouverture) et `node_red_url`.
+Options : `title`, `hours` (24, 168 ou 720), `view` (`bars` ou `calendar`), `area` (pièce affichée à l’ouverture), `flow` (flux affiché à l’ouverture), `topics` (voir plus bas) et `node_red_url`.
 
 Le journal contient l’activité de Node-RED, des automatisations et des scripts. Pour expliquer aussi les changements venus d’ailleurs, utiliser la carte suivante.
 
+## Explorateur d’audit, pour grand écran
+
+![Explorateur d’audit : pièces dans le temps, qui agit, piste d’audit et détail d’un événement](docs/explorer-card.fr.png)
+
+`custom:nodered-explorer-card` montre tout côte à côte sur un ordinateur. La placer seule dans une vue de type **Panneau**, sur un écran d’au moins 1 000 pixels de large :
+
+- **Où et quand** : une ligne par pièce, une colonne par tranche de temps. Cliquer sur une case pour lister ce qui s’y est passé, sur une pièce pour ne garder qu’elle, ou sur une barre pour zoomer. Une case rouge contient une anomalie.
+- **Qui agit** : la part de Node-RED, des automatisations et des scripts, et les plus actifs. Un clic filtre.
+- **Piste d’audit** : heure, pièce, action, auteur, déclencheur et résultat de chaque événement. Les flèches haut et bas du clavier passent d’un événement à l’autre.
+- **Détail** : toute la chaîne dessinée comme un flux, puis chaque étape avec son heure à la milliseconde, l’entité, le topic MQTT et la durée. Les flèches passent d’une exécution à l’autre de la même séquence.
+
+Elle a les mêmes filtres que le journal. Options : `title`, `hours` (24, 168 ou 720), `area`, `topics` et `node_red_url`.
+
+### Pièces
+
+Les pièces et les étages sont ceux de Home Assistant, définis sur l’entité ou sur son appareil. Un événement appartient aux pièces des entités qu’il visait ou qu’il a changées. « Sans pièce » regroupe le reste : entités sans pièce, messages, sauvegardes. Pour donner une pièce aux commandes MQTT directes, relier leurs topics à une entité avec l’option `topics`.
+
 ## Expliquer une entité
 
-`custom:nodered-flow-card` part d’une entité. Deux filtres aident à la trouver :
+`custom:nodered-flow-card` part d’une entité. Quatre filtres aident à la trouver :
 
+- **Pièce** : une pièce ou un étage entier. Seules les pièces où une action a eu lieu sur la période sont proposées.
 - **Famille** : lumières, interrupteurs, volets, alarme, etc. Seules les familles ayant agi sur la période sont proposées. Ce filtre réduit aussi la frise et la liste.
-- **Entité ou topic** : saisir une partie du nom ou de l’identifiant, sans accents et dans n’importe quel ordre. Les entités les plus actives viennent en premier. Celles sans aucune action apparaissent aussi dès la saisie.
+- **Moteur** : ce qu’a fait Node-RED, une automatisation, un script ou un mélange des deux.
+- **Entité ou topic** : saisir une partie du nom, une pièce ou de l’identifiant, sans accents et dans n’importe quel ordre. Les entités les plus actives viennent en premier. Celles sans aucune action apparaissent aussi dès la saisie.
 
 La frise montre quand chaque entité était active et quand une action a eu lieu. Toucher une ligne isole l’entité. Toucher un événement affiche le parcours : déclencheur, branches suivies, attentes, action et changement obtenu. Chaque changement d’état porte un niveau de confiance :
 
@@ -111,6 +130,7 @@ Pour Node-RED, le lien certain demande la palette 0.4 et un nouveau clic sur **A
 | Option | Rôle |
 | --- | --- |
 | `family` | Famille affichée à l’ouverture, sous forme de domaine : `light`, `cover`… Vide : toutes |
+| `area` | Pièce affichée à l’ouverture, sous forme d’identifiant de pièce. Vide : toutes |
 | `entity` | Entité affichée à l’ouverture. Vide : toutes |
 | `hours` | Période : 1, 6, 24 ou 168 |
 | `topics` | Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
@@ -142,6 +162,10 @@ L’option **Suivre les automatisations et scripts Home Assistant** permet de d�
 ## Historique
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Tout utilisateur connecté à Home Assistant peut les lire.
+
+### Mise à niveau depuis 0.9
+
+Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé. Pour essayer la grande carte, ajouter une vue de type **Panneau** avec `custom:nodered-explorer-card`.
 
 ### Mise à niveau depuis 0.8
 
@@ -198,7 +222,7 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le dét
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.9 testée avec Home Assistant 2026.10.4 et Node-RED 5.0.12, et version 0.6 avec `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.10 testée avec Home Assistant 2026.10.4, version 0.9 avec Node-RED 5.0.12, et version 0.6 avec `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
 
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>

@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 from homeassistant.core import Context
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -303,6 +303,46 @@ async def test_families_and_entities(hass, entry, hass_ws_client):
     assert len((await query(client, domain="switch", topics=["z2m/salon/set"]))["records"]) == 2
     await client.send_json_auto_id({"type": f"{DOMAIN}/records", "start": "2026-01-01", "domain": "*"})
     assert not (await client.receive_json())["success"]
+
+
+async def test_rooms(hass, entry, hass_ws_client):
+    areas, entities = ar.async_get(hass), er.async_get(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("x", "1")})
+    kitchen, lounge = areas.async_create("Cuisine").id, areas.async_create("Salon").id
+    dr.async_get(hass).async_update_device(device.id, area_id=lounge)
+    for entity, area, parent in (("light.cuisine", kitchen, None), ("cover.cuisine", kitchen, None), ("light.salon", None, device.id)):
+        domain, name = entity.split(".")
+        entities.async_get_or_create(domain, "x", entity, suggested_object_id=name, device_id=parent)
+        entities.async_update_entity(entity, area_id=area)
+    proven = Context(user_id="node-red")
+    hass.states.async_set("cover.cuisine", "open", context=proven)
+    topic = row(action="", entity="", outputType="mqtt out", outputTopic="z2m/cuisine/set")
+    await send(
+        hass, row(entity="light.cuisine"), row(entity="light.salon"), row(entity="light.cuisine,light.salon"),
+        row(entity="light.ailleurs", context=proven.id), row(entity="light.ailleurs", stage="error"), topic,
+    )
+    client = await hass_ws_client(hass)
+
+    async def count(**extra):
+        return len((await query(client, **extra))["records"])
+
+    links = {"z2m/cuisine/set": "light.cuisine"}
+    # Through a device, through an effect, and through a topic tied to an entity.
+    assert await count(areas=[lounge]) == 2
+    assert await count(areas=[kitchen]) == 3
+    assert await count(areas=[kitchen], links=links) == 4
+    assert await count(areas=[kitchen, lounge]) == 4
+    # One entity must match both filters: the last record opens a cover of the kitchen, and lights another room.
+    assert await count(areas=[kitchen], domain="light") == 2
+    assert await count(areas=[""]) == 2
+    assert await count(areas=[""], links=links) == 1
+
+    now = dt_util.utcnow().timestamp()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/rooms", "edges": [now - 7200, now - 3600, now + 60], "links": links})
+    result = (await client.receive_json())["result"]
+    assert {area: room["total"] for area, room in result.items()} == {kitchen: [0, 4], lounge: [0, 2], "": [0, 1]}
+    assert result[""]["problems"] == [0, 1]
+    assert (await summary(client, [now - 7200, now + 60], areas=[lounge]))["total"] == [2]
 
 
 async def test_reported_actions(hass, entry, hass_ws_client):

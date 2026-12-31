@@ -42,6 +42,10 @@ RESULTS = {
 # Node-RED on one side of a proven link, an automation or a script on the other side.
 MIXED = """(EXISTS (SELECT 1 FROM records o WHERE o.run = records.parent AND (o.engine = 'nodered') <> (records.engine = 'nodered'))
  OR EXISTS (SELECT 1 FROM records o WHERE o.parent = records.run AND (o.engine = 'nodered') <> (records.engine = 'nodered')))"""
+# Whether a record touches an entity, or a topic tied to an entity, of the given list.
+IN_A_ROOM = """(record IN (SELECT record FROM targets WHERE entity IN (SELECT value FROM json_each(?)))
+ OR (context IS NOT NULL AND context IN (SELECT context FROM effects WHERE entity IN (SELECT value FROM json_each(?))))
+ OR (topic IS NOT NULL AND topic IN (SELECT value FROM json_each(?))))"""
 OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action", "event": "event"}
 MAX_CHAIN = 10
 # The node that reports an action by hand.
@@ -243,8 +247,8 @@ class AuditDatabase:
         """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
         entity, topics = filters.get("entity"), filters.get("topics") or ()
-        domain = filters.get("domain")
-        if entity or domain or topics:
+        domain, rooms = filters.get("domain"), filters.get("rooms")
+        if entity or domain or topics or rooms:
             either = []
             if entity:
                 either += [
@@ -252,12 +256,27 @@ class AuditDatabase:
                     "context IN (SELECT context FROM effects WHERE entity = ?)",
                 ]
                 args += [entity, entity]
-            if domain:
+            if domain or rooms:
+                # The same entity must match both: a light of this room, not a light and something of this room.
+                tests, values = [], []
+                if domain:
+                    tests.append("entity GLOB ?")
+                    values.append(f"{domain}.*")
+                if rooms:
+                    tests.append("entity IN (SELECT value FROM json_each(?))")
+                    values.append(json.dumps(rooms["inside"]))
+                test = " AND ".join(tests)
                 either += [
-                    "record IN (SELECT record FROM targets WHERE entity GLOB ?)",
-                    "context IN (SELECT context FROM effects WHERE entity GLOB ?)",
+                    f"record IN (SELECT record FROM targets WHERE {test})",
+                    f"context IN (SELECT context FROM effects WHERE {test})",
                 ]
-                args += [f"{domain}.*"] * 2
+                args += values * 2
+            if rooms and not domain:
+                either.append("topic IN (SELECT value FROM json_each(?))")
+                args.append(json.dumps(rooms["inside"]))
+                if rooms["none"]:
+                    either.append(f"NOT {IN_A_ROOM}")
+                    args += [json.dumps(rooms["all"])] * 3
             if topics:
                 either.append(f"topic IN ({_marks(topics)})")
                 args += topics
@@ -336,6 +355,37 @@ class AuditDatabase:
                 facets["engine"]["mixed"] = mixed
             oldest = self._db.execute("SELECT MIN(observed) FROM records").fetchone()[0]
         return {"total": total, "problems": problems, "facets": facets, "oldest": oldest}
+
+    def rooms(self, edges, filters, areas):
+        """Count results by room between consecutive edges. The room "" gathers what touches no room."""
+        start, end = edges[0], edges[-1]
+        where, args = self._where(start, end, filters)
+        size = len(edges) - 1
+        with self._lock:
+            found = {
+                record: (min(bisect_right(edges, observed) - 1, size - 1), stage in ("error", "timeout"))
+                for record, observed, stage in self._db.execute(
+                    f"SELECT record, observed, stage FROM records WHERE {where}", args
+                )
+            }
+            hits = self._db.execute(
+                "WITH rooms AS MATERIALIZED (SELECT key AS entity, value AS area FROM json_each(?)), "
+                f"found AS MATERIALIZED (SELECT record, context, topic FROM records WHERE {where}) "
+                "SELECT record, area FROM found JOIN targets USING (record) JOIN rooms USING (entity) "
+                "UNION SELECT record, area FROM found JOIN effects USING (context) JOIN rooms USING (entity) "
+                "UNION SELECT record, area FROM found JOIN rooms ON rooms.entity = found.topic",
+                (json.dumps(areas), *args),
+            ).fetchall()
+        rooms = {}
+        placed = {record for record, _ in hits}
+        for record, area in (*hits, *((record, "") for record in found if record not in placed)):
+            if record not in found:
+                continue
+            slot, bad = found[record]
+            room = rooms.setdefault(area, {"total": [0] * size, "problems": [0] * size})
+            room["total"][slot] += 1
+            room["problems"][slot] += bad
+        return rooms
 
     def _complete(self, rows):
         """Add resolved entities and proven effects."""

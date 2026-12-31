@@ -1,5 +1,11 @@
 title: Audit
 views:
+  - title: Explorateur
+    type: panel
+    cards:
+      # Pour un ordinateur : pièces, piste d'audit et détail côte à côte.
+      - type: custom:nodered-explorer-card
+        hours: 24
   - title: Journal
     type: panel
     cards:

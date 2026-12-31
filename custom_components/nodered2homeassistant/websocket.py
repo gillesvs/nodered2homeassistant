@@ -25,13 +25,16 @@ def _compact(row):
 
 @callback
 def async_register(hass):
-    for command in (ws_records, ws_entities, ws_summary, ws_record, ws_subscribe):
+    for command in (ws_records, ws_entities, ws_summary, ws_rooms, ws_record, ws_subscribe):
         websocket_api.async_register_command(hass, command)
 
 
 FILTERS = {
     vol.Optional("entity"): str,
     vol.Optional("domain"): vol.Match(r"^[a-z0-9_]+$"),
+    vol.Optional("areas"): vol.All([str], vol.Length(min=1, max=500)),
+    # MQTT topic: entity. Gives a room to the commands sent directly over MQTT.
+    vol.Optional("links"): vol.All({str: str}, vol.Length(max=1000)),
     vol.Optional("topics"): vol.All([str], vol.Length(max=50)),
     vol.Optional("stages"): [vol.In(STAGES)],
     vol.Optional("category"): str,
@@ -90,21 +93,34 @@ async def ws_entities(hass, connection, msg):
     )
 
 
+# Timestamps chosen by the card, which knows the time zone and the width of the chart.
+EDGES = vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200))
+
+
 @websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/summary",
-    # Timestamps chosen by the card, which knows the time zone and the width of the chart.
-    vol.Required("edges"): vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200)),
-    **FILTERS,
+    vol.Required("type"): f"{DOMAIN}/summary", vol.Required("edges"): EDGES, **FILTERS,
 })
 @websocket_api.async_response
 async def ws_summary(hass, connection, msg):
+    await _count(hass, connection, msg, "async_summary")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/rooms", vol.Required("edges"): EDGES, **FILTERS,
+})
+@websocket_api.async_response
+async def ws_rooms(hass, connection, msg):
+    await _count(hass, connection, msg, "async_rooms")
+
+
+async def _count(hass, connection, msg, method):
     if msg["edges"] != sorted(msg["edges"]):
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Edges must be sorted")
         return
     if (hub := async_get_hub(hass)) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
-    connection.send_result(msg["id"], await hub.async_summary(msg["edges"], _filters(msg)))
+    connection.send_result(msg["id"], await getattr(hub, method)(msg["edges"], _filters(msg)))
 
 
 @websocket_api.websocket_command({
