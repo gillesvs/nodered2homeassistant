@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .database import RESULTS, classify
+from .database import RESULTS, classify, took
 from .hub import STAGES, async_get_hub
 
 
@@ -22,19 +22,22 @@ def _compact(row):
     return {
         **{k: row[k] for k in keep if row.get(k) not in (None, "", [])},
         "first": path[0], "last": path[-1], "steps": len(path) + (row.get("omitted") or 0),
-        "sequence": classify(row)[3],
+        "sequence": classify(row)[3], "took": took(row),
     }
 
 
 @callback
 def async_register(hass):
-    for command in (ws_records, ws_entities, ws_summary, ws_record, ws_subscribe):
+    for command in (ws_records, ws_entities, ws_summary, ws_rooms, ws_proofs, ws_record, ws_subscribe):
         websocket_api.async_register_command(hass, command)
 
 
 FILTERS = {
     vol.Optional("entity"): str,
     vol.Optional("domain"): vol.Match(r"^[a-z0-9_]+$"),
+    vol.Optional("areas"): vol.All([str], vol.Length(min=1, max=500)),
+    # MQTT topic: entity. Gives a room to the commands sent directly over MQTT.
+    vol.Optional("links"): vol.All({str: str}, vol.Length(max=1000)),
     vol.Optional("topics"): vol.All([str], vol.Length(max=50)),
     vol.Optional("stages"): [vol.In(STAGES)],
     vol.Optional("category"): str,
@@ -43,6 +46,12 @@ FILTERS = {
     vol.Optional("engine"): vol.In(("nodered", "automation", "script", "mixed")),
     vol.Optional("sequence"): str,
     vol.Optional("result"): vol.In(list(RESULTS)),
+    # Hours of the day, already turned into periods by the card, which knows the time zone.
+    vol.Optional("windows"): vol.All([vol.All([vol.Coerce(float)], vol.Length(min=2, max=2))], vol.Length(min=1, max=400)),
+    vol.Optional("person"): str,
+    # How many times, within how many seconds.
+    vol.Optional("repeat"): vol.All([vol.All(int, vol.Range(min=2, max=86400))], vol.Length(min=2, max=2)),
+    vol.Optional("slower"): vol.All(vol.Coerce(float), vol.Range(min=0)),
     vol.Optional("search"): vol.All(str, vol.Length(max=100)),
     vol.Optional("search_entities"): vol.All([str], vol.Length(max=100)),
 }
@@ -95,22 +104,51 @@ async def ws_entities(hass, connection, msg):
     )
 
 
+# Timestamps chosen by the card, which knows the time zone and the width of the chart.
+EDGES = vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200))
+
+
 @websocket_api.websocket_command({
-    vol.Required("type"): f"{DOMAIN}/summary",
-    # Timestamps chosen by the card, which knows the time zone and the width of the chart.
-    vol.Required("edges"): vol.All([vol.Coerce(float)], vol.Length(min=2, max=1200)),
-    **FILTERS,
+    vol.Required("type"): f"{DOMAIN}/summary", vol.Required("edges"): EDGES, **FILTERS,
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_summary(hass, connection, msg):
+    await _count(hass, connection, msg, "async_summary")
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/rooms", vol.Required("edges"): EDGES, **FILTERS,
+})
+@websocket_api.async_response
+async def ws_rooms(hass, connection, msg):
+    await _count(hass, connection, msg, "async_rooms")
+
+
+async def _count(hass, connection, msg, method):
     if msg["edges"] != sorted(msg["edges"]):
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Edges must be sorted")
         return
     if (hub := async_get_hub(hass)) is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
         return
-    connection.send_result(msg["id"], await hub.async_summary(msg["edges"], _filters(msg)))
+    connection.send_result(msg["id"], await getattr(hub, method)(msg["edges"], _filters(msg)))
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/proofs",
+    vol.Required("start"): vol.Coerce(float),
+    vol.Required("end"): vol.Coerce(float),
+    vol.Required("entities"): vol.All([str], vol.Length(max=5000)),
+    vol.Optional("links", default={}): vol.All({str: str}, vol.Length(max=1000)),
+})
+@websocket_api.async_response
+async def ws_proofs(hass, connection, msg):
+    """Help the card find the changes that no recorded action explains."""
+    if (hub := async_get_hub(hass)) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Integration not loaded")
+        return
+    connection.send_result(msg["id"], await hub.async_proofs(msg["start"], msg["end"], msg["entities"], msg["links"]))
 
 
 @websocket_api.websocket_command({

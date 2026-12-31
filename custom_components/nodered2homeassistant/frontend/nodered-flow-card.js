@@ -1,7 +1,8 @@
-// Two cards on the same audit history:
+// Three cards on the same audit history:
 // - nodered-flow-card explains the changes of an entity,
-// - nodered-audit-card filters the whole history and replays each sequence.
-// Both cover Node-RED flows, Home Assistant automations and scripts, and any mix of them.
+// - nodered-audit-card filters the whole history and replays each sequence,
+// - nodered-explorer-card puts rooms, audit trail and detail side by side on a large screen.
+// All cover Node-RED flows, Home Assistant automations and scripts, and any mix of them.
 
 const DOMAIN = "nodered2homeassistant";
 const PERIODS = [[1, "1 h"], [6, "6 h"], [24, "24 h"], [168, "7 j"]];
@@ -206,6 +207,69 @@ export const ENGLISH = {
     "action": "action",
     "Lancer {0}": "Run {0}",
     "Moteur": "Engine",
+    "Cliquez sur une case, une pièce ou une barre pour filtrer.": "Click a cell, a room or a bar to filter.",
+    "le journal de Home Assistant n’est pas disponible": "the Home Assistant logbook is not available",
+    "Afficher": "Show",
+    "Actions enregistrées": "Recorded actions",
+    "Changements inexpliqués": "Unexplained changes",
+    "changement inexpliqué": "unexplained change",
+    "changements inexpliqués": "unexplained changes",
+    "entité": "entity",
+    "entités": "entities",
+    "Heure de la journée": "Time of day",
+    "Nuit": "Night",
+    "Matin": "Morning",
+    "Après-midi": "Afternoon",
+    "Soirée": "Evening",
+    "Autres heures": "Other hours",
+    "Personne": "Person",
+    "Toutes les actions": "All",
+    "{0} fois en {1} min": "{0} times in {1} min",
+    "Plus de {0}": "More than {0}",
+    "Compte sans personne associée": "Account without a person",
+    "Origine d’après le journal": "Origin given by the logbook",
+    "Inconnue": "Unknown",
+    "Changement": "Change",
+    "Appareil": "Device",
+    "Changements d’état qu’aucune action enregistrée n’explique : interrupteur mural, application du fabricant, tableau de bord ou réglage interne. Ils viennent du journal de Home Assistant, qui remonte en général à 10 jours.": "State changes that no recorded action explains: wall switch, vendor app, dashboard or internal setting. They come from the logbook of Home Assistant, which usually goes back 10 days.",
+    "Trop de données pour tout comparer : choisissez une période plus courte.": "Too much data to compare everything: choose a shorter period.",
+    "Tous les changements de cette période s’expliquent par une action enregistrée.": "A recorded action explains every change of this period.",
+    "Aucune action enregistrée. D’après le journal, l’origine est {0}.": "No recorded action. According to the logbook, the origin is {0}.",
+    "Aucune action enregistrée, et le journal n’indique pas d’origine. L’appareil a pu changer seul : interrupteur, application du fabricant ou délai interne.": "No recorded action, and the logbook gives no origin. The device may have changed on its own: wall switch, vendor app or internal timer.",
+    "Actions enregistrées dans la pièce juste avant": "Actions recorded in the room just before",
+    "Actions enregistrées juste avant": "Actions recorded just before",
+    "Aucune dans les deux minutes.": "None within two minutes.",
+    "nodered2homeassistant : explorateur grand écran": "nodered2homeassistant: large screen explorer",
+    "Pièces, piste d’audit et détail côte à côte. Pour un ordinateur, dans une vue Panneau.": "Rooms, audit trail and detail side by side. For a computer, in a Panel view.",
+    "Pièce": "Room",
+    "Sans pièce": "No room",
+    "Tout : {0}": "All of {0}",
+    "Pièce affichée (vide : toutes)": "Room shown (empty: all)",
+    "Explorateur d’audit": "Audit explorer",
+    "événement": "event",
+    "événements": "events",
+    "anomalie": "problem",
+    "anomalies": "problems",
+    "pièce active": "active room",
+    "pièces actives": "active rooms",
+    "flux ou automatisation": "flow or automation",
+    "flux et automatisations": "flows and automations",
+    "Toute la période": "Whole period",
+    "Détail": "Detail",
+    "Où et quand": "Where and when",
+    "Ensemble": "Whole home",
+    "Afficher {0} pièces de plus": "Show {0} more rooms",
+    "Cliquez sur une case, une pièce ou une barre pour filtrer. Une case rouge contient une anomalie.": "Click a cell, a room or a bar to filter. A red cell contains a problem.",
+    "Qui agit": "Who acts",
+    "Les plus actifs": "Most active",
+    "Piste d’audit": "Audit trail",
+    "Heure": "Time",
+    "Par": "By",
+    "Déclencheur": "Trigger",
+    "Entité": "Entity",
+    "Durée": "Duration",
+    "Étape": "Step",
+    "Précisions": "Details",
     "Action signalée": "Reported action",
     "Actions signalées": "Reported actions",
     "Action signalée par un nœud Audit HA.": "Action reported by an HA audit node.",
@@ -344,21 +408,31 @@ const isEntity = id => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id);
 export const familyOf = id => isEntity(id) ? id.split(".")[0] : "mqtt";
 const plain = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+/** The area of an entity, set on the entity itself or on its device. */
+export const roomOf = (hass, id) => hass.entities?.[id]?.area_id || hass.devices?.[hass.entities?.[id]?.device_id]?.area_id || "";
+
+/** The areas behind a choice: one area, a whole floor, or "" for what has no room. */
+export function areasOf(hass, room) {
+    const [kind, id] = [room.split(":")[0], room.slice(room.indexOf(":") + 1)];
+    if (kind === "none") return [""];
+    return kind === "area" ? [id] : Object.values(hass.areas || {}).filter(area => area.floor_id === id).map(area => area.area_id);
+}
+
 /** Choices that contain every typed word, in any order, without accents. The most active ones come first. */
 export function matching(choices, typed) {
     const words = plain(typed).split(/\s+/).filter(Boolean);
-    return choices.filter(({ id, name }) => { const text = plain(`${name} ${id}`); return words.every(word => text.includes(word)); })
+    return choices.filter(({ id, name, room = "" }) => { const text = plain(`${name} ${id} ${room}`); return words.every(word => text.includes(word)); })
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
 /** The busiest entities and MQTT topics of the period. */
-export function lanes(records, max, domain) {
+export function lanes(records, max, keep = () => true) {
     const found = new Map();
     for (const record of records) {
         const keys = new Set([...(record.entities || []), ...(record.effects || []).map(e => e.entity)]);
         const list = keys.size ? [...keys].map(id => ["entity", id]) : record.outputTopic ? [["topic", record.outputTopic]] : [];
         for (const [kind, id] of list) {
-            if (domain && domain !== "mqtt" && familyOf(id) !== domain) continue;
+            if (!keep(id)) continue;
             const lane = found.get(id) || { kind, id, records: [] };
             lane.records.push(record);
             found.set(id, lane);
@@ -387,9 +461,11 @@ export function visibleSteps(path) {
 
 const STEPS = [300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 259200, 604800, 1209600];
 
+const MAP_STEPS = [300, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800];
+
 /** Edges of about twelve bars, aligned on the local clock so that each bar has a readable name. */
-export function chartEdges(start, end) {
-    const step = STEPS.find(value => (end - start) / value <= 12.5) || Math.ceil((end - start) / 12 / 86400) * 86400;
+export function chartEdges(start, end, bars = 12.5, steps = STEPS) {
+    const step = steps.find(value => (end - start) / value <= bars) || Math.ceil((end - start) / 12 / 86400) * 86400;
     const at = new Date(start * 1000);
     at.setHours(0, 0, 0, 0);
     const edges = [start];
@@ -416,6 +492,54 @@ export function calendarSlots(start, end) {
         at.setDate(d + 1);
     }
     return days;
+}
+
+/** Periods covered by some hours of the day, such as "22:00-06:00", on the local clock. */
+export function dayWindows(start, end, hours) {
+    const [from, to] = hours.split("-").map(text => text.split(":").map(Number));
+    const windows = [];
+    const at = new Date(start * 1000);
+    at.setHours(0, 0, 0, 0);
+    // The night before the first day may still be running.
+    at.setDate(at.getDate() - 1);
+    const next = to[0] * 60 + to[1] <= from[0] * 60 + from[1] ? 1 : 0;
+    for (; at.getTime() / 1000 < end; at.setDate(at.getDate() + 1)) {
+        const edge = ([hour, minute], day) => new Date(at.getFullYear(), at.getMonth(), at.getDate() + day, hour, minute).getTime() / 1000;
+        const window = [Math.max(start, edge(from, 0)), Math.min(end, edge(to, next))];
+        if (window[1] > window[0]) windows.push(window);
+    }
+    return windows;
+}
+
+/** Changes that belong to `count` changes of one entity within `within` seconds. */
+export function repeated(changes, count, within) {
+    const byEntity = Map.groupBy ? Map.groupBy(changes, change => change.entity) : changes.reduce((all, change) => all.set(change.entity, [...all.get(change.entity) || [], change]), new Map());
+    const found = new Set();
+    for (const list of byEntity.values()) {
+        list.sort((a, b) => a.at - b.at);
+        for (let i = 0; i + count <= list.length; i++) {
+            if (list[i + count - 1].at - list[i].at <= within) list.slice(i, i + count).forEach(change => found.add(change));
+        }
+    }
+    return changes.filter(change => found.has(change));
+}
+
+/** State changes of the logbook that no recorded action explains. */
+export function unexplained(events, { effects = [], actions = [] }, tolerance = 5) {
+    const group = new Map();
+    const of = entity => { if (!group.has(entity)) group.set(entity, { changes: [], records: [] }); return group.get(entity); };
+    for (const event of [...events].sort((a, b) => a.when - b.when)) {
+        if (!event.entity_id || event.state === undefined) continue;
+        const list = of(event.entity_id);
+        // A device that comes back is not a change made by someone.
+        if (["unavailable", "unknown"].includes(event.state)) { list.back = true; continue; }
+        if (event.state !== list.last && !(list.back && list.last === undefined)) list.changes.push({ entity: event.entity_id, at: event.when, from: list.last, to: event.state, event });
+        list.last = event.state;
+    }
+    for (const [entity, at, state] of effects) if (group.has(entity)) of(entity).records.push({ entities: [], effects: [{ entity, at, new: state }] });
+    for (const [entity, observed, called, action] of actions) if (group.has(entity)) of(entity).records.push({ entities: [entity], action, observed, called });
+    return [...group.values()].flatMap(({ changes, records }) => explain(changes, records, [], tolerance))
+        .filter(change => change.level === "none").sort((a, b) => b.at - a.at);
 }
 
 /** Reported by hand with an HA audit node: Home Assistant can never prove its effect. */
@@ -543,6 +667,7 @@ ha-card { container-type: inline-size; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .fields label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--secondary-text-color); }
 .fields select, .fields input { flex: none; width: 100%; min-width: 0; min-height: 44px; padding: 0 8px; font: inherit; font-size: 14px; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 8px; }
+.fields .wide { grid-column: 1 / -1; }
 .fields .set { border-color: var(--primary-color); border-width: 2px; }
 .chart { display: flex; gap: 3px; margin-top: 16px; }
 .chart button { flex: 1 1 0; min-width: 0; }
@@ -580,9 +705,92 @@ ha-card { container-type: inline-size; }
 .lanes3.step { padding: 8px 0; border-top: 1px dashed var(--secondary-text-color); margin-top: 8px; padding-bottom: 0; }
 .lanes3 .node { padding: 6px 8px; font-size: 13px; line-height: 18px; }
 .lanes3 .info { padding-top: 4px; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.figures { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-right: auto; margin-left: 8px; }
+.figures > * { display: flex; align-items: baseline; gap: 6px; min-height: 36px; font-size: 14px; color: var(--secondary-text-color); }
+.figures b { font-size: 22px; font-weight: 500; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+.figures .bad b { color: var(--error-color); }
+.figures [aria-pressed="true"] { text-decoration: underline; text-underline-offset: 4px; }
+.part { font-size: 14px; font-weight: 500; line-height: 20px; margin: 0 0 8px; }
+.scroll { overflow-x: auto; padding: 2px; margin: -2px; }
+.scroll .cells { min-width: 640px; }
+.overview > section + section { margin-top: 20px; }
+.cells { display: grid; gap: 2px; align-items: center; }
+.cells .label { font-size: 13px; line-height: 18px; padding: 2px 8px 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cells button.label:hover, .bars button:not(:disabled):hover { color: var(--primary-color); }
+.cells .label[aria-pressed="true"] { color: var(--primary-color); font-weight: 500; }
+.cells .sum { font-size: 13px; text-align: right; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.cells .cell { display: block; height: 22px; min-width: 0; border-radius: 2px; background: var(--secondary-background-color); }
+.cells .l1 { background: color-mix(in srgb, var(--primary-color) 28%, var(--card-background-color)); }
+.cells .l2 { background: color-mix(in srgb, var(--primary-color) 52%, var(--card-background-color)); }
+.cells .l3 { background: color-mix(in srgb, var(--primary-color) 88%, var(--primary-text-color)); }
+.cells .l4 { background: color-mix(in srgb, var(--primary-color) 62%, var(--primary-text-color)); }
+.cells .bad { background: var(--error-color); }
+.cells .dim { opacity: .35; }
+.cells .cell[aria-pressed="true"] { outline: 2px solid var(--primary-text-color); outline-offset: 0; position: relative; }
+.cells .plot { display: flex; flex-direction: column; justify-content: flex-end; height: 56px; min-width: 0; border-bottom: 1px solid var(--divider-color); }
+.cells .plot i { display: block; background: var(--secondary-text-color); }
+.cells .plot i.bad { background: var(--error-color); }
+.cells .plot:not(:disabled):hover { background: var(--secondary-background-color); }
+.cells .tick { height: 18px; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: visible; color: var(--secondary-text-color); }
+.engines { display: flex; gap: 2px; height: 12px; margin-bottom: 8px; }
+.engines i { min-width: 3px; }
+.bars { margin: 0 0 16px; }
+.bars button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; min-height: 32px; padding: 4px 0; font-size: 13px; line-height: 18px; }
+.bars button[aria-pressed="true"] { color: var(--primary-color); font-weight: 500; }
+.bars.inline { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.bars.inline button { width: auto; gap: 0 6px; }
+.bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .value { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.bars .fill { grid-column: 1 / -1; height: 4px; background: var(--secondary-background-color); }
+.bars .fill i { display: block; height: 100%; min-width: 2px; background: var(--secondary-text-color); }
+.dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.explorer { overflow: visible; }
+.explorer .trail .head, .explorer .trail .line { display: grid; grid-template-columns: 68px minmax(0, 1fr) 84px; gap: 0 12px; width: 100%; padding: 8px; font-size: 14px; line-height: 20px; align-items: baseline; }
+.explorer .trail .head { font-size: 12px; color: var(--secondary-text-color); padding-bottom: 4px; }
+.explorer .trail .line { border-top: 1px solid var(--divider-color); }
+.explorer .trail .line:hover { background: var(--secondary-background-color); }
+.explorer .trail .line[aria-pressed="true"] { background: color-mix(in srgb, var(--primary-color) 16%, var(--card-background-color)); }
+.explorer .trail .line > * { overflow-wrap: anywhere; }
+.explorer .trail time { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
+.explorer .trail .soft { color: var(--secondary-text-color); font-size: 13px; }
+.explorer .trail .room, .explorer .trail .by, .explorer .trail .from { display: none; }
+.explorer .trail .origin { display: block; }
+.explorer .trail .change { grid-template-columns: 68px minmax(0, 2fr) minmax(0, 1fr); }
+.explorer .trail .day { padding: 0 8px 4px; }
+.trail { container-type: inline-size; }
+.pane { margin-top: 16px; }
+.pane .run { margin: 0; padding: 16px; }
+.wires { display: flex; flex-wrap: wrap; gap: 14px 0; margin: 0 0 12px; padding: 0; list-style: none; }
+.wires li { display: flex; align-items: flex-start; max-width: 100%; }
+.wires li:not(:first-child)::before { content: ""; flex: none; width: 22px; margin-top: 16px; border-top: 3px solid #999; }
+.wires li.late::before { border-top-style: dotted; }
+.wires .node { max-width: 230px; font-size: 13px; line-height: 20px; }
+.wires small { display: block; padding: 3px 2px 0; font-size: 12px; line-height: 16px; max-width: 230px; overflow-wrap: anywhere; }
+table.audit { width: 100%; color: inherit; border-collapse: collapse; font-size: 13px; line-height: 18px; }
+.audit th { font-weight: 500; font-size: 12px; text-align: left; padding: 4px 12px 4px 0; }
+.audit td { padding: 5px 12px 5px 0; border-top: 1px solid var(--divider-color); vertical-align: top; overflow-wrap: anywhere; }
+.audit td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.audit .failed td { color: var(--error-color); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; line-height: 18px; }
+.between { display: flex; gap: 4px; }
+.around { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 18px; }
+.around li { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 0 12px; padding: 6px 0; border-top: 1px solid var(--divider-color); }
+.around small { display: block; font-size: 12px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+@container (min-width: 640px) {
+    .explorer .trail .head, .explorer .trail .line { grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.6fr) 84px; }
+    .explorer .trail .room, .explorer .trail .by { display: block; }
+    .explorer .trail .change { grid-template-columns: 68px minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1.4fr); }
+}
+@container (min-width: 900px) {
+    .explorer .trail .head, .explorer .trail .line { grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1.5fr) minmax(0, 1.4fr) 84px; }
+    .explorer .trail .from { display: block; }
+    .explorer .trail .change { grid-template-columns: 68px minmax(0, 1fr) minmax(0, 2.4fr) minmax(0, 1.4fr); }
+    .explorer .trail .under { display: none; }
+}
 @container (min-width: 620px) {
     .fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .fields .wide { grid-column: span 3; }
+    .fields .wide { grid-column: span 2; }
     .lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: center; }
     .lane .name { display: block; }
     .lane .name span { display: block; }
@@ -590,6 +798,21 @@ ha-card { container-type: inline-size; }
     .focus .lane { display: block; }
     .focus .axis, .focus .legend { margin-left: 0; }
     .route { max-width: 560px; }
+}
+@container (min-width: 1000px) {
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+    .split > .why { order: 2; margin: 12px 0 0; border-radius: 8px; }
+    .explorer .fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .explorer .fields.seven { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .explorer .fields .wide { grid-column: auto; }
+    .overview > section + section { margin-top: 0; }
+    .overview { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 32px; margin-top: 20px; }
+    .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 16px; }
+    .work > .pane { order: 2; position: sticky; top: calc(var(--header-height, 56px) + 8px); max-height: calc(100vh - var(--header-height, 56px) - 24px); overflow-y: auto; margin-top: 0; }
+}
+@container (min-width: 1500px) {
+    .work { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+    .overview { grid-template-columns: minmax(0, 1fr) 360px; }
 }`;
 
 class NodeRedFlowCard extends HTMLElement {
@@ -598,6 +821,7 @@ class NodeRedFlowCard extends HTMLElement {
             schema: [
                 { name: "title", selector: { text: {} } },
                 { name: "family", selector: { select: { mode: "dropdown", options: Object.entries(FAMILIES).map(([value, label]) => ({ value, label: t(label) })) } } },
+                { name: "area", selector: { area: {} } },
                 { name: "entity", selector: { entity: {} } },
                 { name: "hours", selector: { select: { mode: "dropdown", options: PERIODS.map(([value, label]) => ({ value: String(value), label: t(label) })) } } },
                 { name: "max_lanes", selector: { number: { min: 1, max: 20, mode: "box" } } },
@@ -605,7 +829,7 @@ class NodeRedFlowCard extends HTMLElement {
                 { name: "topics", selector: { object: {} } },
             ],
             computeLabel: field => ({
-                title: t("Titre"), family: t("Famille affichée (vide : toutes)"), entity: t("Entité à expliquer (vide : toutes)"), hours: t("Période affichée"),
+                title: t("Titre"), family: t("Famille affichée (vide : toutes)"), area: t("Pièce affichée (vide : toutes)"), entity: t("Entité à expliquer (vide : toutes)"), hours: t("Période affichée"),
                 max_lanes: t("Nombre de lignes"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité"),
             })[field.name],
             computeHelper: field => ({
@@ -627,6 +851,8 @@ class NodeRedFlowCard extends HTMLElement {
         this._hours = Number(config.hours) || 24;
         this._focus = config.entity || "";
         this._family = config.family || "";
+        this._room = config.area ? `area:${config.area}` : "";
+        this._engineOnly = "";
         this._typed = undefined;
         this._problems = false;
         this._selected = undefined;
@@ -675,11 +901,15 @@ class NodeRedFlowCard extends HTMLElement {
             const query = { type: `${DOMAIN}/records`, start: new Date(start * 1000).toISOString(), limit: 2000 };
             if (isTopic) query.topics = [this._focus];
             else if (this._focus) Object.assign(query, { entity: this._focus, topics });
-            else if (this._family === "mqtt") query.category = "mqtt";
-            else if (this._family) {
-                query.domain = this._family;
-                query.topics = Object.entries(this._config.topics || {}).filter(([id]) => familyOf(id) === this._family).flatMap(([, list]) => list).slice(0, 50);
+            else {
+                if (this._family === "mqtt") query.category = "mqtt";
+                else if (this._family) {
+                    query.domain = this._family;
+                    query.topics = Object.entries(this._config.topics || {}).filter(([id]) => this._keeps(id)).flatMap(([, list]) => list).slice(0, 50);
+                }
+                if (this._room) Object.assign(query, { areas: areasOf(this._hass, this._room), ...this._links() });
             }
+            if (this._engineOnly) query.engine = this._engineOnly;
             if (this._problems) query.stages = ["error", "timeout"];
             const [{ records, truncated }, known] = await Promise.all([
                 this._hass.callWS(query), this._hass.callWS({ type: `${DOMAIN}/entities`, start: query.start }),
@@ -696,7 +926,7 @@ class NodeRedFlowCard extends HTMLElement {
             }
             const found = this._focus
                 ? [{ kind: isTopic ? "topic" : "entity", id: this._focus, records }]
-                : lanes(records, this._config.max_lanes, this._family);
+                : lanes(records, this._config.max_lanes, id => this._keeps(id));
             const ids = found.filter(lane => lane.kind === "entity").map(lane => lane.id);
             const history = ids.length ? await this._hass.callWS({
                 type: "history/history_during_period", start_time: query.start, end_time: new Date(now).toISOString(),
@@ -712,6 +942,8 @@ class NodeRedFlowCard extends HTMLElement {
                         .map(e => ({ entity: e.entity, at: e.at, from: e.old, to: e.new }));
                 }
                 changes = explain(changes, records, topics, this._config.tolerance);
+                // Another engine may explain the others: only claim what this one did.
+                if (this._engineOnly) changes = changes.filter(change => change.record);
             }
             const used = new Set(changes.map(change => change.record?.record));
             const items = [
@@ -722,18 +954,57 @@ class NodeRedFlowCard extends HTMLElement {
             this._error = undefined;
         } catch (error) {
             if (this._request !== request) return;
-            this._error = error?.code === "unauthorized" ? t("L’historique d’audit est réservé aux administrateurs.")
-                : error?.code === "unknown_command" || error?.code === "not_found"
-                ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
-                : t`Lecture de l’historique impossible : ${error?.message || error}`;
+            this._error = this._explainError(error);
         }
         this._render();
+    }
+
+    _explainError(error) {
+        if (error?.code === "unauthorized") return t("L’historique d’audit est réservé aux administrateurs.");
+        return error?.code === "unknown_command" || error?.code === "not_found"
+            ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
+            : t`Lecture de l’historique impossible : ${error?.message || error}`;
     }
 
     /** The entity that the configuration ties to an MQTT topic. */
     _entityOf(topic) {
         return topic && Object.entries(this._config.topics || {}).find(([, topics]) => topics.includes(topic))?.[0];
     }
+
+    /** MQTT topics tied to an entity by the configuration, so that the server can give them a room. */
+    _links() {
+        const links = Object.entries(this._config.topics || {}).flatMap(([id, topics]) => topics.map(topic => [topic, id]));
+        return links.length ? { links: Object.fromEntries(links) } : {};
+    }
+
+    /** Whether an entity passes the filters on families and rooms. */
+    _keeps(id) {
+        const family = !this._family || familyOf(id) === this._family || (this._family === "mqtt" && isEntity(id));
+        return family && (!this._room || areasOf(this._hass, this._room).includes(roomOf(this._hass, id)));
+    }
+
+    /** Rooms, grouped by floor. A whole floor can be chosen too. */
+    _roomField(value, onchange, known) {
+        const areas = Object.values(this._hass.areas || {});
+        if (!areas.length) return "";
+        const counts = {};
+        for (const id of known || []) counts[roomOf(this._hass, id)] = (counts[roomOf(this._hass, id)] || 0) + 1;
+        const option = (id, name, count) => h("option", { value: id, selected: id === value }, known ? `${name} (${count})` : name);
+        const shown = areas.filter(area => !known || counts[area.area_id] || value === `area:${area.area_id}`).sort((a, b) => a.name.localeCompare(b.name));
+        const floors = Object.values(this._hass.floors || {}).sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name));
+        const rows = list => list.map(area => option(`area:${area.area_id}`, area.name, counts[area.area_id] || 0));
+        const groups = floors.map(floor => {
+            const list = shown.filter(area => area.floor_id === floor.floor_id);
+            const id = `floor:${floor.floor_id}`;
+            return (list.length > 0 || value === id) && h("optgroup", { label: floor.name },
+                (list.length > 1 || value === id) && option(id, t`Tout : ${floor.name}`, list.reduce((sum, area) => sum + (counts[area.area_id] || 0), 0)), rows(list));
+        });
+        const others = shown.filter(area => !floors.some(floor => floor.floor_id === area.floor_id));
+        return h("label", {}, t("Pièce"), h("select", { "data-key": "room", class: value ? "set" : "", onchange: e => onchange(e.target.value) },
+            h("option", { value: "" }, t("Toutes")), rows(others), groups,
+            (!known || counts[""] || value === "none") && option("none", t("Sans pièce"), counts[""] || 0)));
+    }
+    _roomName(id) { return this._hass.areas?.[id]?.name || ""; }
 
     /* Words */
 
@@ -817,10 +1088,10 @@ class NodeRedFlowCard extends HTMLElement {
         for (const id of this._known?.keys() || []) counts[familyOf(id)] = (counts[familyOf(id)] || 0) + 1;
         if (this._family) counts[this._family] ??= 0;
         const families = Object.entries(counts).map(([id, count]) => [id, t(FAMILIES[id]) || id, count]).sort((a, b) => a[1].localeCompare(b[1]));
-        const choose = e => {
-            const _family = e.target.value;
-            // Keep the entity only when it belongs to the chosen family.
-            set({ _family, _typed: undefined, _focus: _family && this._focus && familyOf(this._focus) !== _family ? "" : this._focus })();
+        const choose = change => {
+            Object.assign(this, change, { _typed: undefined });
+            // Keep the entity only when it passes the new filters.
+            set({ _focus: this._focus && this._keeps(this._focus) ? this._focus : "" })();
         };
         return h("div", {},
             h("div", { class: "top" },
@@ -828,9 +1099,13 @@ class NodeRedFlowCard extends HTMLElement {
                 h("div", { class: "periods", role: "group", "aria-label": t("Période") }, PERIODS.map(([hours, label]) =>
                     h("button", { "data-key": `p${hours}`, "aria-pressed": String(hours === this._hours), onclick: set({ _hours: hours }) }, t(label))))),
             h("div", { class: "fields" },
-                h("label", {}, t("Famille"), h("select", { "data-key": "family", class: this._family ? "set" : "", onchange: choose },
+                this._roomField(this._room, _room => choose({ _room }), [...this._known?.keys() || []].filter(isEntity)),
+                h("label", {}, t("Famille"), h("select", { "data-key": "family", class: this._family ? "set" : "", onchange: e => choose({ _family: e.target.value }) },
                     h("option", { value: "" }, t("Toutes")),
                     families.map(([id, name, count]) => h("option", { value: id, selected: id === this._family }, `${name} (${count})`)))),
+                h("label", {}, t("Moteur"), h("select", { "data-key": "engine", class: this._engineOnly ? "set" : "", onchange: e => set({ _engineOnly: e.target.value })() },
+                    h("option", { value: "" }, t("Tous")),
+                    Object.entries(ENGINES).map(([id, name]) => h("option", { value: id, selected: id === this._engineOnly }, t(name))))),
                 this._picker()),
             h("div", { class: "filters" },
                 h("label", { class: "check" },
@@ -892,12 +1167,12 @@ class NodeRedFlowCard extends HTMLElement {
         const known = this._known || new Map();
         // Once something is typed, entities without any action can be explained too.
         const ids = new Set([...known.keys(), ...(this._typed.trim() ? Object.keys(this._hass.states) : [])]);
-        const found = matching([...ids].filter(id => !this._family || familyOf(id) === this._family)
-            .map(id => ({ id, name: this._name(id), count: known.get(id) || 0 })), this._typed);
+        const found = matching([...ids].filter(id => this._keeps(id) && (this._family !== "mqtt" || known.has(id)))
+            .map(id => ({ id, name: this._name(id), room: this._roomName(roomOf(this._hass, id)), count: known.get(id) || 0 })), this._typed);
         this._options = found.slice(0, 50);
-        list.replaceChildren(...this._options.map(({ id, name, count }, i) => h("button", { type: "button", role: "option", tabindex: "-1", id: `option${i}`,
+        list.replaceChildren(...this._options.map(({ id, name, room, count }, i) => h("button", { type: "button", role: "option", tabindex: "-1", id: `option${i}`,
             class: i === this._at ? "at" : "", "aria-selected": String(i === this._at), onmousedown: e => e.preventDefault(), onclick: () => this._pick(id) },
-            h("span", {}, name, name !== id && h("small", {}, id)), h("span", { class: "count" }, count ? many(count) : t("aucune action")))),
+            h("span", {}, name, name !== id && h("small", {}, [room, id].filter(Boolean).join(" · "))), h("span", { class: "count" }, count ? many(count) : t("aucune action")))),
             ...(found.length > 50 ? [h("p", { class: "note" }, t`${found.length - 50} autres : précisez la recherche.`)] : []),
             ...(found.length ? [] : [h("p", { class: "note" }, t("Aucune entité ne correspond."))]));
         if (this._options[this._at]) input.setAttribute("aria-activedescendant", `option${this._at}`);
@@ -911,12 +1186,12 @@ class NodeRedFlowCard extends HTMLElement {
         const { items, truncated } = this._data;
         if (!items.length) {
             return h("p", { class: "note" }, this._problems ? t("Aucune anomalie sur cette période.")
-                : this._focus || this._family ? t("Aucun événement ne correspond. Élargissez la période ou retirez un filtre.")
+                : this._focus || this._family || this._room || this._engineOnly ? t("Aucun événement ne correspond. Élargissez la période ou retirez un filtre.")
                 : t("Aucun bilan sur cette période. Élargissez la période, ou vérifiez les options de l’intégration et, pour Node-RED, que le nœud Audit HA global est relié à un nœud mqtt out et déployé."));
         }
         return h("div", {}, this._timeline(),
             truncated && h("p", { class: "note" }, t("Seuls les 2 000 bilans les plus récents sont affichés. Choisissez une entité ou une période plus courte.")),
-            this._selected && this._why(), this._list());
+            h("div", { class: this._selected ? "split" : "" }, this._selected && this._why(), this._list()));
     }
 
     _timeline() {
@@ -1099,7 +1374,7 @@ const FAMILIES = {
 const KINDS = { mqtt: "MQTT", http: "HTTP", ha: "Home Assistant", inject: "Minuterie ou inject", user: "Appel d’un utilisateur", other: "Autre" };
 const ENGINES = { nodered: "Node-RED", automation: "Automatisations", script: "Scripts", mixed: "Mixte (Node-RED et Home Assistant)" };
 const RESULTS = { problem: "Anomalies", confirmed: "Changement confirmé", unconfirmed: "Sans changement constaté" };
-const NO_FILTER = { engine: "", category: "", kind: "", flow: "", result: "", search: "" };
+const NO_FILTER = { room: "", engine: "", category: "", kind: "", flow: "", result: "", search: "" };
 
 class NodeRedAuditCard extends NodeRedFlowCard {
     static getConfigForm() {
@@ -1108,10 +1383,11 @@ class NodeRedAuditCard extends NodeRedFlowCard {
                 { name: "title", selector: { text: {} } },
                 { name: "hours", selector: { select: { mode: "dropdown", options: [["24", "24 h"], ["168", t("7 jours")], ["720", t("30 jours")]].map(([value, label]) => ({ value, label })) } } },
                 { name: "view", selector: { select: { mode: "dropdown", options: [{ value: "bars", label: t("Barres") }, { value: "calendar", label: t("Calendrier") }] } } },
+                { name: "area", selector: { area: {} } },
                 { name: "flow", selector: { text: {} } },
                 { name: "node_red_url", selector: { text: { type: "url" } } },
             ],
-            computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), view: t("Affichage à l’ouverture"), flow: t("Flux affiché à l’ouverture"), node_red_url: t("Adresse de Node-RED") })[field.name],
+            computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), view: t("Affichage à l’ouverture"), area: t("Pièce affichée (vide : toutes)"), flow: t("Flux affiché à l’ouverture"), node_red_url: t("Adresse de Node-RED") })[field.name],
             computeHelper: field => ({ flow: t("Nom de l’onglet Node-RED, de l’automatisation ou du script. Vide : tous."), node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur.") })[field.name],
         };
     }
@@ -1122,7 +1398,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
     setConfig(config) {
         this._config = { ...config };
         this._hours = Number(config.hours) || 168;
-        this._filters = { ...NO_FILTER, flow: config.flow || "" };
+        this._filters = { ...NO_FILTER, room: config.area ? `area:${config.area}` : "", flow: config.flow || "" };
         this._zoom = [];
         this._dates = undefined;
         this._open = undefined;
@@ -1158,6 +1434,8 @@ class NodeRedAuditCard extends NodeRedFlowCard {
         const query = Object.fromEntries(Object.entries(this._filters).filter(([, value]) => value));
         const text = query.search?.trim().toLowerCase();
         delete query.search;
+        delete query.room;
+        if (this._filters.room) Object.assign(query, { areas: areasOf(this._hass, this._filters.room), ...this._links() });
         if (text) {
             query.search = this._filters.search.trim().slice(0, 100);
             // Names given in Home Assistant are unknown to Node-RED: translate them.
@@ -1186,10 +1464,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             this._error = undefined;
         } catch (error) {
             if (this._request !== request) return;
-            this._error = error?.code === "unauthorized" ? t("L’historique d’audit est réservé aux administrateurs.")
-                : error?.code === "unknown_command" || error?.code === "not_found"
-                ? t("L’intégration nodered2homeassistant n’est pas chargée. Vérifiez-la dans Appareils et services.")
-                : t`Lecture de l’historique impossible : ${error?.message || error}`;
+            this._error = this._explainError(error);
         }
         this._render();
     }
@@ -1197,6 +1472,23 @@ class NodeRedAuditCard extends NodeRedFlowCard {
     /* Selection */
 
     _header() {
+        return h("div", {}, this._top(),
+            h("div", { class: "periods views", role: "group", "aria-label": t("Affichage") },
+                [[false, t("Barres")], [true, t("Calendrier")]].map(([calendar, label]) => h("button", { "data-key": `v${calendar}`,
+                    "aria-pressed": String(this._calendar === calendar), onclick: () => this._set({ _calendar: calendar, _zoom: [] }) }, label))),
+            this._fields());
+    }
+
+    _top(title = t("Journal d’audit"), extra) {
+        return h("div", { class: "top" },
+            h("h2", {}, this._config.title || title), extra,
+            h("div", { class: "periods", role: "group", "aria-label": t("Période") },
+                [[24, "24 h"], [168, "7 j"], [720, "30 j"]].map(([hours, label]) => h("button", { "data-key": `p${hours}`,
+                    "aria-pressed": String(!this._dates && hours === this._hours), onclick: () => this._set({ _hours: hours, _dates: undefined, _zoom: [] }) }, t(label))),
+                h("button", { "data-key": "dates", "aria-pressed": String(!!this._dates), onclick: () => { this._dates ??= { from: "", to: "" }; this._render(); } }, t("Dates"))));
+    }
+
+    _fields() {
         const facets = this._data?.facets || {};
         const field = (key, label, all, names) => {
             const counts = facets[key] || {};
@@ -1214,21 +1506,12 @@ class NodeRedAuditCard extends NodeRedFlowCard {
         } });
         const date = (key, label) => h("label", {}, label, h("input", { type: "date", "data-key": key, value: this._dates[key],
             onchange: e => { this._dates = { ...this._dates, [key]: e.target.value }; if (this._dates.from && this._dates.to) this._set({ _zoom: [] }); } }));
-        return h("div", {},
-            h("div", { class: "top" },
-                h("h2", {}, this._config.title || t("Journal d’audit")),
-                h("div", { class: "periods", role: "group", "aria-label": t("Période") },
-                    [[24, "24 h"], [168, "7 j"], [720, "30 j"]].map(([hours, label]) => h("button", { "data-key": `p${hours}`,
-                        "aria-pressed": String(!this._dates && hours === this._hours), onclick: () => this._set({ _hours: hours, _dates: undefined, _zoom: [] }) }, t(label))),
-                    h("button", { "data-key": "dates", "aria-pressed": String(!!this._dates), onclick: () => { this._dates ??= { from: "", to: "" }; this._render(); } }, t("Dates")))),
-            h("div", { class: "periods views", role: "group", "aria-label": t("Affichage") },
-                [[false, t("Barres")], [true, t("Calendrier")]].map(([calendar, label]) => h("button", { "data-key": `v${calendar}`,
-                    "aria-pressed": String(this._calendar === calendar), onclick: () => this._set({ _calendar: calendar, _zoom: [] }) }, label))),
-            h("div", { class: "fields" },
+        return h("div", { class: "fields" },
                 this._dates && [date("from", t("Du")), date("to", t("Au"))],
+                this._roomField(this._filters.room, room => this._set({ _filters: { ...this._filters, room } })),
                 field("category", t("Type d’événement"), t("Tous"), CATEGORIES), field("kind", t("Origine"), t("Toutes"), KINDS),
                 field("engine", t("Moteur"), t("Tous"), ENGINES), field("flow", t("Flux, automatisation ou script"), t("Tous")), field("result", t("Résultat"), t("Tous"), RESULTS),
-                h("label", { class: "wide" }, t("Rechercher"), this._input)));
+                h("label", { class: "wide" }, t("Rechercher"), this._input));
     }
 
     _body() {
@@ -1243,10 +1526,16 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             h("div", { class: "bar", role: "status" }, h("span", {}, `${many(count)}${back ? `, ${this._span()}` : ""}`),
                 h("span", {},
                     back && h("button", { "data-key": "back", onclick: () => this._set({ _zoom: this._zoom.slice(0, -1) }) }, this._slot ? t("Tout le calendrier") : t("Élargir la période")), back && filtered && " · ",
-                    filtered && h("button", { "data-key": "reset", onclick: () => { clearTimeout(this._typing); this._input.value = ""; this._set({ _filters: { ...NO_FILTER } }); } }, t("Retirer les filtres")))),
+                    filtered && h("button", { "data-key": "reset", onclick: () => this._reset() }, t("Retirer les filtres")))),
             oldest && oldest > start + 86400 && h("p", { class: "note" }, t`L’historique commence le ${this._date(oldest)}. La durée de conservation se règle dans les options de l’intégration.`),
             records.length ? this._journal() : h("p", { class: "note" }, filtered || back ? t("Aucun événement ne correspond. Élargissez la période ou retirez un filtre.")
                 : t("Aucun bilan sur cette période. Vérifiez les options de l’intégration et, pour Node-RED, que le nœud Audit HA global est relié à un nœud mqtt out et déployé.")));
+    }
+
+    _reset() {
+        clearTimeout(this._typing);
+        this._input.value = "";
+        this._set({ _filters: { ...NO_FILTER } });
     }
 
     _format(at, options) { return new Date(at * 1000).toLocaleString(language(), { ...clock(), ...options }); }
@@ -1357,13 +1646,12 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             detail && this._next(detail));
     }
 
-    _sequence(record) {
+    /** Steps, effects and errors of one run, ready to be drawn. */
+    _entries(record) {
         const colour = type => (NODE_COLOURS.find(([test]) => test.test(type)) || [0, "#dddddd"])[1];
-        const row = (column, style, label, time, notes, cls = "") => h("div", { class: "lanes3 step" }, h("div", { style: { "grid-column": column } },
-            h("div", { class: `node ${cls}`, style }, label), h("div", { class: "info" }, h("div", {}, time), notes.filter(Boolean).map(note => h("div", {}, note)))));
-        const steps = sequenceSteps(record).map((step, i, all) => {
+        const entries = sequenceSteps(record).map((step, i, all) => {
             const label = i === all.length - 1 && step.column === 3 ? this._action(record) : this._step(step);
-            return row(step.column, { background: colour(step.type) }, label, this._clock(step.time, true), [
+            return { column: step.column, colour: colour(step.type), label, time: step.time, wait: step.wait, notes: [
                 step.wait >= 1 && t`${duration(step.wait)} plus tard`,
                 i === 0 && this._trigger(record) !== step.name && this._trigger(record),
                 label !== step.name && step.name !== step.type && step.name,
@@ -1371,31 +1659,476 @@ class NodeRedAuditCard extends NodeRedFlowCard {
                 !(record.engine && step.column === 3) && this._rule(step),
                 step.flowName && step.flow !== all[i - 1]?.flow && (record.engine ? i > 0 && t`script ${step.flowName}` : t`flux ${step.flowName}`),
                 step.rebuilt && t("suivi reconstitué"),
-            ]);
+            ].filter(Boolean) };
         });
-        const effects = record.effects || [];
-        for (const effect of effects.slice(0, 8)) {
-            steps.push(row(3, {}, t`${this._name(effect.entity)} : ${this._state(effect.entity, effect.new)}`, this._clock(effect.at, true),
-                [effect.old && t`avant : ${this._state(effect.entity, effect.old)}`], "effect"));
+        for (const effect of (record.effects || []).slice(0, 8)) {
+            entries.push({ column: 3, cls: "effect", label: t`${this._name(effect.entity)} : ${this._state(effect.entity, effect.new)}`, time: effect.at,
+                notes: effect.old ? [t`avant : ${this._state(effect.entity, effect.old)}`] : [] });
         }
         if (record.stage === "error" || record.stage === "timeout") {
-            steps.push(row(3, {}, record.stage === "error" ? t`Erreur ${record.error || ""}`.trim() : t("Aucun retour dans le délai"), this._clock(seconds(record.observed), true), [], "failed"));
+            entries.push({ column: 3, cls: "failed", label: record.stage === "error" ? t`Erreur ${record.error || ""}`.trim() : t("Aucun retour dans le délai"),
+                time: seconds(record.observed), notes: [] });
         }
+        return entries;
+    }
+
+    _verdict(record) {
+        const effects = record.effects || [];
         const verdict = effects.length ? t("Confirmé : Home Assistant attribue ces changements à cet appel.")
             : isReported(record) ? t("Action signalée par un nœud Audit HA.")
             : record.stage !== "returned" ? "" : record.context ? t("Aucun changement d’état : l’entité était déjà dans cet état, ou l’appareil n’a pas réagi.")
                 : record.outputType === "mqtt out" ? t("Message envoyé en MQTT. Home Assistant ne peut pas confirmer son effet.")
                     : record.action ? t("Effet inconnu : relancez « Activer l’audit des nœuds Action » dans le collecteur, puis déployez.") : "";
-        return h("div", {}, h("div", { class: "lanes3 head" }, h("span", {}, t("Origine")), h("span", {}, record.engine ? "Home Assistant" : "Node-RED"), h("span", {}, t("Maison"))), steps,
-            effects.length > 8 && h("p", { class: "note" }, t`et ${effects.length - 8} autres changements`),
+        return [effects.length > 8 && h("p", { class: "note" }, t`et ${effects.length - 8} autres changements`),
             record.omitted > 0 && h("p", { class: "note" }, t`${record.omitted} étapes intermédiaires n’ont pas été conservées.`),
-            verdict && h("p", { class: "note" }, verdict),
-            this._openIn(record));
+            verdict && h("p", { class: "note" }, verdict)];
+    }
+
+    _sequence(record) {
+        const steps = this._entries(record).map(({ column, colour, cls = "", label, time, notes }) => h("div", { class: "lanes3 step" }, h("div", { style: { "grid-column": column } },
+            h("div", { class: `node ${cls}`, style: colour ? { background: colour } : {} }, label),
+            h("div", { class: "info" }, h("div", {}, this._clock(time, true)), notes.map(note => h("div", {}, note))))));
+        return h("div", {}, h("div", { class: "lanes3 head" }, h("span", {}, t("Origine")), h("span", {}, record.engine ? "Home Assistant" : "Node-RED"), h("span", {}, t("Maison"))), steps,
+            this._verdict(record), this._openIn(record));
+    }
+}
+
+// What people and flows act on. Sensors change on their own: nobody has to explain them.
+const ACTED = new Set(["light", "switch", "cover", "lock", "alarm_control_panel", "climate", "water_heater", "fan", "valve", "media_player", "vacuum", "siren", "humidifier", "input_boolean", "lawn_mower"]);
+const DAY_PARTS = [["22:00-06:00", "Nuit"], ["06:00-12:00", "Matin"], ["12:00-18:00", "Après-midi"], ["18:00-22:00", "Soirée"]];
+// Value sent to the server (times/seconds), times, minutes.
+const REPEATS = [["4/600", 4, 10], ["10/3600", 10, 60], ["3/60", 3, 1]];
+const ENGINE_COLOURS = { nodered: "#a0568f", automation: "#3d7ebd", script: "#3f9271" };
+
+/** Everything at once, for a large screen: rooms over time, who acts, the audit trail and the detail of one event. */
+class NodeRedExplorerCard extends NodeRedAuditCard {
+    static getConfigForm() {
+        return {
+            schema: [
+                { name: "title", selector: { text: {} } },
+                { name: "hours", selector: { select: { mode: "dropdown", options: [["24", "24 h"], ["168", t("7 jours")], ["720", t("30 jours")]].map(([value, label]) => ({ value, label })) } } },
+                { name: "area", selector: { area: {} } },
+                { name: "node_red_url", selector: { text: { type: "url" } } },
+                { name: "topics", selector: { object: {} } },
+            ],
+            computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), area: t("Pièce affichée (vide : toutes)"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité") })[field.name],
+            computeHelper: field => ({ node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur."), topics: t("Exemple : light.salon: [zigbee2mqtt/salon/set]") })[field.name],
+        };
+    }
+
+    static getStubConfig() { return { hours: 24 }; }
+    getCardSize() { return 20; }
+    getGridOptions() { return { columns: "full", min_columns: 12 }; }
+
+    setConfig(config) {
+        for (const [entity, topics] of Object.entries(config.topics || {})) {
+            if (!Array.isArray(topics)) throw new Error(t`topics : ${entity} attend une liste`);
+        }
+        super.setConfig({ hours: 24, ...config });
+    }
+
+    /** Add the filters that only this card has. */
+    _query() {
+        const { show, day, person, repeat, slower } = this._filters;
+        const query = super._query();
+        for (const key of ["show", "day", "person", "repeat", "slower"]) delete query[key];
+        if (day) {
+            const windows = dayWindows(...this._range(), day);
+            // Those hours may not have come yet: ask for a period that holds nothing.
+            query.windows = windows.length ? windows : [[0, 0]];
+        }
+        if (person && show !== "unexplained") query.person = person;
+        if (repeat) query.repeat = repeat.split("/").map(Number);
+        if (slower) query.slower = Number(slower);
+        return query;
+    }
+
+    // Changes without an action come from the logbook: no need to read it again after each record.
+    _reloadSoon() { if (this._filters.show !== "unexplained") super._reloadSoon(); }
+
+    async _load() {
+        if (this._filters.show === "unexplained") return this._loadChanges();
+        const request = (this._request = {});
+        const [start, end] = this._range();
+        const { step, edges } = chartEdges(start, end, 60, MAP_STEPS);
+        const [first, last] = this._slot || [start, end];
+        const query = this._query();
+        // The map keeps every room, so that another one stays one click away.
+        const everywhere = { ...query, ...this._links() };
+        delete everywhere.areas;
+        const iso = at => new Date(at * 1000).toISOString();
+        const call = (type, message) => this._hass.callWS({ type: `${DOMAIN}/${type}`, ...message });
+        try {
+            const [summary, rooms, list] = await Promise.all([
+                call("summary", { edges, ...query }), call("rooms", { edges, ...everywhere }),
+                call("records", { start: iso(first), end: iso(last), limit: Math.min(2000, this._shown), ...query }),
+            ]);
+            if (this._request !== request) return;
+            this._data = { start, end, step, edges, ...summary, rooms, records: list.records, truncated: list.truncated };
+            this._error = undefined;
+            // There is room for a detail: never leave it empty.
+            if (!this._open && list.records.length) { this._toggle(list.records[0]); return; }
+        } catch (error) {
+            if (this._request !== request) return;
+            this._error = this._explainError(error);
+        }
+        this._render();
+    }
+
+    /** Compare the logbook with what is recorded, and keep what nothing explains. */
+    async _loadChanges() {
+        const request = (this._request = {});
+        const [start, end] = this._range();
+        const { step, edges } = chartEdges(start, end, 60, MAP_STEPS);
+        const { category, search, room, day, person, repeat } = this._filters;
+        const text = search ? search.trim() : "";
+        const wanted = Object.keys(this._hass.states).filter(id => ACTED.has(familyOf(id)) && !this._hass.entities?.[id]?.hidden);
+        const chosen = room && areasOf(this._hass, room);
+        const windows = day && dayWindows(start, end, day);
+        const iso = at => new Date(at * 1000).toISOString();
+        this._data = undefined;
+        this._render();
+        try {
+            const [events, proofs] = await Promise.all([
+                wanted.length ? this._hass.callWS({ type: "logbook/get_events", start_time: iso(start), end_time: iso(end), entity_ids: wanted }).catch(() => { throw new Error(t("le journal de Home Assistant n’est pas disponible")); }) : [],
+                this._hass.callWS({ type: `${DOMAIN}/proofs`, start: start - 60, end: end + 60, entities: wanted.slice(0, 5000), ...this._links() }),
+            ]);
+            if (this._request !== request) return;
+            let changes = unexplained(events, proofs).map(change => ({ ...change, key: `${change.entity}${change.at}`, room: roomOf(this._hass, change.entity), author: this._author(change.event) }));
+            if (repeat) changes = repeated(changes, ...repeat.split("/").map(Number));
+            const count = (list, key) => list.reduce((all, change) => { const value = key(change); all[value] = (all[value] || 0) + 1; return all; }, {});
+            const facets = { category: count(changes, change => familyOf(change.entity)) };
+            const people = [...new Set(changes.map(change => change.author).filter(Boolean))];
+            const words = text && new Set(matching(changes.map(change => ({ id: change.entity, name: this._name(change.entity), room: this._roomName(change.room), count: 0 })), text).map(({ id }) => id));
+            changes = changes.filter(change => (!category || familyOf(change.entity) === category) && (!person || change.author === person)
+                && (!windows || windows.some(([from, to]) => change.at >= from && change.at < to)) && (!words || words.has(change.entity)));
+            const slotOf = at => { const i = edges.findLastIndex(edge => edge <= at); return Math.min(Math.max(i, 0), edges.length - 2); };
+            const zeros = () => Array(edges.length - 1).fill(0);
+            const rooms = {};
+            for (const change of changes) {
+                rooms[change.room] ??= { total: zeros(), problems: zeros() };
+                rooms[change.room].total[slotOf(change.at)] += 1;
+            }
+            const total = zeros();
+            const here = changes.filter(change => !chosen || chosen.includes(change.room));
+            for (const change of here) total[slotOf(change.at)] += 1;
+            const listed = this._slot ? here.filter(change => change.at >= this._slot[0] && change.at < this._slot[1]) : here;
+            Object.assign(facets, { flow: count(here, change => this._name(change.entity)), author: count(here, change => change.author) });
+            this._data = { start, end, step, edges, total, problems: zeros(), rooms, facets, people, records: [], changes: listed, truncated: proofs.truncated };
+            this._error = undefined;
+            if (!listed.some(change => change.key === this._picked?.key) && listed.length) { this._pickChange(listed[0]); return; }
+        } catch (error) {
+            if (this._request !== request) return;
+            this._error = this._explainError(error);
+        }
+        this._render();
+    }
+
+    /** Who the logbook names, if anyone. */
+    _author(event) {
+        const person = event.context_user_id && Object.values(this._hass.states).find(s => s.entity_id.startsWith("person.") && s.attributes.user_id === event.context_user_id);
+        if (person) return person.attributes.friendly_name;
+        if (event.context_event_type === "automation_triggered") return event.context_name || event.context_entity_id_name || event.context_entity_id || "";
+        return event.context_user_id ? t("Compte sans personne associée") : "";
+    }
+
+    /** Show one change, with what was recorded around it in the same room. */
+    async _pickChange(change) {
+        const picked = this._picked = { key: change.key, change };
+        this._render();
+        const iso = at => new Date(at * 1000).toISOString();
+        const [origin, around] = await Promise.all([
+            this._origin(change),
+            this._hass.callWS({ type: `${DOMAIN}/records`, start: iso(change.at - 120), end: iso(change.at + 30), limit: 8, ...(change.room ? { areas: [change.room] } : {}), ...this._links() })
+                .then(({ records }) => records, () => []),
+        ]);
+        if (this._picked !== picked) return;
+        Object.assign(picked, { origin, around });
+        this._render();
+    }
+
+    _toggle(record) { if (this._open?.key !== record.record) super._toggle(record); }
+
+    _fields() {
+        const changes = this._filters.show === "unexplained";
+        const set = (key, value) => this._set({ _filters: { ...this._filters, [key]: value } });
+        const select = (key, label, all, options) => {
+            const value = this._filters[key] || "";
+            return h("label", {}, label, h("select", { "data-key": key, class: value ? "set" : "", onchange: e => set(key, e.target.value) },
+                all && h("option", { value: "" }, all), options.map(([id, name]) => h("option", { value: id, selected: id === value }, name))));
+        };
+        const day = this._filters.day || "";
+        const custom = this._ownHours || (day && !DAY_PARTS.some(([id]) => id === day));
+        const [from, to] = (day || "22:00-06:00").split("-");
+        const time = (index, value, label) => h("input", { type: "time", "data-key": `time${index}`, value, "aria-label": label,
+            onchange: e => { const hours = [from, to]; hours[index] = e.target.value; if (hours.every(Boolean) && hours[0] !== hours[1]) set("day", hours.join("-")); } });
+        const people = [...new Set([...this._data?.people || [], this._filters.person].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        const base = super._fields();
+        // Without a recorded action, there is neither engine, nor flow, nor result.
+        if (changes) for (const key of ["kind", "engine", "flow", "result"]) base.querySelector(`[data-key=${key}]`)?.parentElement.remove();
+        base.prepend(h("label", {}, t("Afficher"), h("select", { "data-key": "show", class: changes ? "set" : "", onchange: e => {
+            const { room, day: hours, search, repeat } = this._filters;
+            this._picked = undefined;
+            this._set({ _data: undefined, _filters: { ...NO_FILTER, room, day: hours, search, repeat, show: e.target.value } });
+        } }, h("option", { value: "" }, t("Actions enregistrées")), h("option", { value: "unexplained", selected: changes }, t("Changements inexpliqués")))));
+        const extra = [
+            h("label", {}, t("Heure de la journée"), h("select", { "data-key": "day", class: day ? "set" : "", onchange: e => {
+                this._ownHours = e.target.value === "own";
+                set("day", this._ownHours ? day || "22:00-06:00" : e.target.value);
+            } }, h("option", { value: "" }, t("Toutes")), DAY_PARTS.map(([id, name]) => h("option", { value: id, selected: !custom && id === day }, `${t(name)} (${id.split("-").map(value => this._hour(value)).join("–")})`)),
+                h("option", { value: "own", selected: !!custom }, t("Autres heures"))), custom && h("span", { class: "between" }, time(0, from, t("Du")), time(1, to, t("Au")))),
+            select("person", t("Personne"), t("Toutes"), people.map(name => [name, name])),
+            select("repeat", t("Répétition"), t("Toutes les actions"), REPEATS.map(([id, count, minutes]) => [id, t`${count} fois en ${minutes} min`])),
+            !changes && select("slower", t("Durée"), t("Toutes"), [1, 5, 30, 60, 300].map(value => [String(value), t`Plus de ${value < 60 ? `${value} s` : `${value / 60} min`}`])),
+        ];
+        base.querySelector(".wide").before(...extra.filter(Boolean));
+        base.classList.toggle("seven", changes);
+        return base;
+    }
+    _hour(text) { const [hour, minute] = text.split(":").map(Number); return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(language(), { hour: "numeric", ...(minute ? { minute: "2-digit" } : {}), ...clock() }); }
+    _reset() { this._ownHours = false; super._reset(); }
+
+    _render() {
+        const scroll = this.shadowRoot?.querySelector(".pane")?.scrollTop;
+        const key = this._open?.runs[this._open.index].record;
+        super._render();
+        this.shadowRoot?.querySelector("ha-card")?.classList.add("explorer");
+        const pane = this.shadowRoot?.querySelector(".pane");
+        // Live updates redraw the card: stay where the reader was.
+        if (pane && scroll && key === this._read) pane.scrollTop = scroll;
+        this._read = key;
+    }
+
+    _header() {
+        const { total = [], problems = [], rooms = {}, facets = {} } = this._data || {};
+        const sum = list => list.reduce((all, value) => all + value, 0);
+        const figure = (value, one, several, props) => h(props ? "button" : "span", props || {}, h("b", {}, value.toLocaleString(language())), value > 1 ? several : one);
+        const only = this._filters.result === "problem";
+        const changes = this._filters.show === "unexplained";
+        return h("div", {},
+            this._top(t("Explorateur d’audit"), this._data && h("div", { class: "figures" },
+                figure(sum(total), changes ? t("changement inexpliqué") : t("événement"), changes ? t("changements inexpliqués") : t("événements")),
+                !changes && figure(sum(problems), t("anomalie"), t("anomalies"), { class: sum(problems) ? "bad" : "", "data-key": "problems", "aria-pressed": String(only),
+                    onclick: () => this._set({ _filters: { ...this._filters, result: only ? "" : "problem" } }) }),
+                figure(Object.keys(rooms).filter(Boolean).length, t("pièce active"), t("pièces actives")),
+                figure(Object.keys(facets.flow || {}).length, changes ? t("entité") : t("flux ou automatisation"), changes ? t("entités") : t("flux et automatisations")))),
+            this._fields());
+    }
+
+    _body() {
+        if (this._error) return h("p", { class: "note problem", role: "alert" }, this._error);
+        if (!this._data) return h("p", { class: "note" }, t("Lecture de l’historique…"));
+        const { records, oldest, start, changes } = this._data;
+        const filtered = Object.values(this._filters).some(Boolean);
+        const back = this._zoom.length > 0 || !!this._slot;
+        return h("div", {},
+            changes && h("p", { class: "note" }, t("Changements d’état qu’aucune action enregistrée n’explique : interrupteur mural, application du fabricant, tableau de bord ou réglage interne. Ils viennent du journal de Home Assistant, qui remonte en général à 10 jours.")),
+            changes && this._data.truncated && h("p", { class: "note problem" }, t("Trop de données pour tout comparer : choisissez une période plus courte.")),
+            h("div", { class: "overview" }, this._map(), this._actors()),
+            oldest && oldest > start + 86400 && h("p", { class: "note" }, t`L’historique commence le ${this._date(oldest)}. La durée de conservation se règle dans les options de l’intégration.`),
+            (back || filtered) && h("div", { class: "bar", role: "status" }, h("span", {}, back ? this._span() : ""),
+                h("span", {},
+                    back && h("button", { "data-key": "back", onclick: () => this._set({ _zoom: this._slot ? this._zoom : this._zoom.slice(0, -1) }) }, this._slot ? t("Toute la période") : t("Élargir la période")), back && filtered && " · ",
+                    filtered && h("button", { "data-key": "reset", onclick: () => this._reset() }, t("Retirer les filtres")))),
+            changes?.length ? h("div", { class: "work" }, h("section", { class: "pane", "aria-label": t("Détail") }, this._changePane()), this._changeTrail())
+                : changes && !filtered && !back ? h("p", { class: "note" }, t("Tous les changements de cette période s’expliquent par une action enregistrée."))
+                : records.length ? h("div", { class: "work" },
+                h("section", { class: "pane", "aria-label": t("Détail") }, this._open && this._run()),
+                this._trail())
+                : h("p", { class: "note" }, filtered || back ? t("Aucun événement ne correspond. Élargissez la période ou retirez un filtre.")
+                    : t("Aucun bilan sur cette période. Vérifiez les options de l’intégration et, pour Node-RED, que le nœud Audit HA global est relié à un nœud mqtt out et déployé.")));
+    }
+
+    /** One line per room, one column per slot of time. */
+    _map() {
+        const { edges, step, total, problems, rooms } = this._data;
+        const size = total.length;
+        const sum = list => list.reduce((all, value) => all + value, 0);
+        const lines = Object.entries(rooms).map(([id, room]) => ({ id, ...room, count: sum(room.total) }))
+            // What touches no room comes last.
+            .sort((a, b) => !a.id - !b.id || b.count - a.count);
+        const shown = this._allRooms ? lines : lines.slice(0, 12);
+        const chosen = this._filters.room && areasOf(this._hass, this._filters.room);
+        const highest = Math.max(1, ...total);
+        const busiest = Math.max(1, ...lines.flatMap(line => line.total));
+        const when = i => step >= 86400 ? this._date(edges[i]) : `${this._format(edges[i], { weekday: "short", day: "numeric" })}, ${this._clock(edges[i])}`;
+        const words = (name, i, count, bad) => `${name}, ${when(i)}, ${many(count)}${bad ? `, ${t`anomalies : ${bad}`}` : ""}`;
+        const grid = { "grid-template-columns": `minmax(84px, 150px) repeat(${size}, minmax(0, 1fr)) 44px` };
+        // Days when there are several of them, else hours.
+        const long = edges.at(-1) - edges[0] > 129600;
+        const marks = edges.slice(0, -1).map((at, i) => i).filter(i => (long || i) && (!long || new Date(edges[i] * 1000).getHours() === 0));
+        const every = Math.ceil(marks.length / 8);
+        const ticks = new Map(marks.filter((_, n) => n % every === 0).map(i => [i, long ? this._format(edges[i], { weekday: "short", day: "numeric" }) : this._clock(edges[i])]));
+        const bar = value => ({ height: `${value ? Math.max(2, value / highest * 54) : 0}px` });
+        return h("section", {}, h("h3", { class: "part" }, t("Où et quand")),
+            h("div", { class: "scroll" }, h("div", { class: "cells", style: grid },
+                h("span", { class: "label" }, t("Ensemble")),
+                total.map((count, i) => h("button", { class: "plot", "data-key": `b${edges[i]}`, tabindex: "-1", disabled: !count || edges[i + 1] - edges[i] <= 300, title: words(t("Ensemble"), i, count, problems[i]), "aria-label": words(t("Ensemble"), i, count, problems[i]),
+                    onclick: () => this._set({ _zoom: [...this._zoom, [edges[i], edges[i + 1]]] }) }, h("i", { class: "bad", style: bar(problems[i]) }), h("i", { style: bar(count - problems[i]) }))),
+                h("span", { class: "sum" }, sum(total).toLocaleString(language())),
+                shown.map(line => {
+                    const name = line.id ? this._roomName(line.id) || line.id : t("Sans pièce");
+                    const room = line.id ? `area:${line.id}` : "none";
+                    const inside = chosen && chosen.includes(line.id);
+                    const only = this._filters.room === room;
+                    return [
+                        h("button", { class: `label ${chosen && !inside ? "dim" : ""}`, "data-key": `r${room}`, title: name, "aria-pressed": String(!!inside), onclick: () => this._set({ _filters: { ...this._filters, room: only ? "" : room } }) }, name),
+                        line.total.map((count, i) => {
+                            const cls = `cell ${line.problems[i] ? "bad" : count ? `l${Math.ceil(count / busiest * 4)}` : ""} ${chosen && !inside ? "dim" : ""}`;
+                            if (!count) return h("span", { class: cls });
+                            const picked = only && this._slot?.[0] === edges[i];
+                            const text = words(name, i, count, line.problems[i]);
+                            return h("button", { class: cls, "data-key": `c${room}${edges[i]}`, tabindex: "-1", title: text, "aria-label": text, "aria-pressed": String(picked),
+                                onclick: () => this._set({ _filters: { ...this._filters, room }, _slot: picked ? undefined : [edges[i], edges[i + 1]] }) });
+                        }),
+                        h("span", { class: "sum" }, line.count.toLocaleString(language())),
+                    ];
+                }),
+                h("span", {}), edges.slice(0, -1).map((_, i) => h("span", { class: "tick", "aria-hidden": "true" }, ticks.get(i) || "")), h("span", {}))),
+            lines.length > shown.length && h("button", { class: "load", "data-key": "rooms", onclick: () => { this._allRooms = true; this._render(); } }, t`Afficher ${lines.length - shown.length} pièces de plus`),
+            h("p", { class: "note" }, this._data.changes ? t("Cliquez sur une case, une pièce ou une barre pour filtrer.") : t("Cliquez sur une case, une pièce ou une barre pour filtrer. Une case rouge contient une anomalie.")));
+    }
+
+    /** What acted the most: engines, then flows, automations and scripts. */
+    _actors() {
+        const { facets, changes } = this._data;
+        const engines = Object.keys(ENGINE_COLOURS).filter(id => facets.engine?.[id]);
+        const flows = Object.entries(facets.flow || {}).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const highest = Math.max(1, ...flows.map(([, count]) => count));
+        const line = (key, id, name, count, extra) => h("button", { "data-key": `${key}${id}`, title: name, "aria-pressed": String(this._filters[key] === id),
+            onclick: () => this._set({ _filters: { ...this._filters, [key]: this._filters[key] === id ? "" : id } }) },
+            h("span", {}, name), h("span", { class: "value" }, count.toLocaleString(language())), extra);
+        if (changes) {
+            const authors = Object.entries(facets.author).sort((a, b) => b[1] - a[1]).slice(0, 6);
+            const most = Math.max(1, ...authors.map(([, count]) => count));
+            const bar = (count, all) => h("span", { class: "fill" }, h("i", { style: { width: `${count / all * 100}%` } }));
+            return h("section", {}, h("h3", { class: "part" }, t("Origine d’après le journal")),
+                h("div", { class: "bars" }, authors.map(([id, count]) => id ? line("person", id, id, count, bar(count, most))
+                    : h("button", { disabled: true }, h("span", {}, t("Inconnue")), h("span", { class: "value" }, count.toLocaleString(language())), bar(count, most)))),
+                h("h3", { class: "part" }, t("Les plus actifs")),
+                h("div", { class: "bars" }, flows.slice(0, 5).map(([name, count]) => h("button", { "data-key": `n${name}`, title: name, onclick: () => { this._input.value = name; this._set({ _filters: { ...this._filters, search: name } }); } },
+                    h("span", {}, name), h("span", { class: "value" }, count.toLocaleString(language())), bar(count, highest)))));
+        }
+        return h("section", {}, h("h3", { class: "part" }, t("Qui agit")),
+            h("div", { class: "engines", "aria-hidden": "true" }, engines.map(id => h("i", { style: { flex: `${facets.engine[id]} 1 0`, background: ENGINE_COLOURS[id] } }))),
+            h("div", { class: "bars inline" }, engines.map(id => line("engine", id, [h("i", { class: "dot", style: { background: ENGINE_COLOURS[id] } }), t(ENGINES[id])], facets.engine[id]))),
+            h("h3", { class: "part" }, t("Les plus actifs")),
+            h("div", { class: "bars" }, flows.map(([id, count]) => line("flow", id, id, count, h("span", { class: "fill" }, h("i", { style: { width: `${count / highest * 100}%` } }))))));
+    }
+
+    _changeWords(change) {
+        return change.from === undefined ? t`${this._name(change.entity)} : ${this._state(change.entity, change.to)}`
+            : t`${this._name(change.entity)} : ${this._state(change.entity, change.from)} puis ${this._state(change.entity, change.to)}`;
+    }
+
+    _changeTrail() {
+        const { changes } = this._data;
+        const shown = changes.slice(0, this._shown);
+        const parts = [];
+        let day;
+        for (const change of shown) {
+            const name = this._date(change.at);
+            if (name !== day) parts.push(h("h3", { class: "day" }, name));
+            day = name;
+            parts.push(h("button", { class: "line change", "data-key": change.key, "aria-pressed": String(this._picked?.key === change.key), onclick: () => this._pickChange(change), onkeydown: event => {
+                const other = shown[shown.indexOf(change) + ({ ArrowDown: 1, ArrowUp: -1 }[event.key] || NaN)];
+                if (!other) return;
+                event.preventDefault();
+                [...this.shadowRoot.querySelectorAll(".line")].find(e => e.dataset.key === other.key)?.focus();
+                this._pickChange(other);
+            } },
+                h("time", {}, this._clock(change.at, true)), h("span", { class: "room soft" }, this._roomName(change.room)),
+                h("span", {}, this._changeWords(change)), h("span", { class: "origin soft" }, change.author || t("Inconnue"))));
+        }
+        return h("section", { class: "trail", "aria-label": t("Changements inexpliqués") },
+            h("div", { class: "head change", "aria-hidden": "true" }, h("span", {}, t("Heure")), h("span", { class: "room" }, t("Pièce")), h("span", {}, t("Changement")), h("span", { class: "origin" }, t("Origine"))),
+            parts, changes.length > shown.length && h("button", { class: "load", "data-key": "load", onclick: () => { this._shown += BATCH; this._render(); } }, t("Afficher plus d’événements")));
+    }
+
+    _changePane() {
+        const { change, origin, around } = this._picked || {};
+        if (!change) return "";
+        const device = this._hass.devices?.[this._hass.entities?.[change.entity]?.device_id];
+        const facts = [[t("Entité"), change.entity], [t("Pièce"), this._roomName(change.room)], [t("Appareil"), device && [device.name_by_user || device.name, device.manufacturer, device.model].filter(Boolean).join(", ")]].filter(([, value]) => value);
+        return h("div", { class: "run", "aria-live": "polite" },
+            h("h3", {}, this._changeWords(change)),
+            h("p", { class: "note" }, `${this._format(change.at, { weekday: "short", day: "numeric", month: "short" })}, ${this._clock(change.at, true)}`),
+            around === undefined ? h("p", { class: "note" }, t("Lecture…")) : [
+                h("p", { class: "note" }, origin ? t`Aucune action enregistrée. D’après le journal, l’origine est ${origin}.`
+                    : t("Aucune action enregistrée, et le journal n’indique pas d’origine. L’appareil a pu changer seul : interrupteur, application du fabricant ou délai interne.")),
+                h("dl", { class: "facts" }, facts.map(([name, value]) => [h("dt", {}, name), h("dd", {}, value)])),
+                h("h4", { class: "engine" }, change.room ? t("Actions enregistrées dans la pièce juste avant") : t("Actions enregistrées juste avant")),
+                around.length ? h("ol", { class: "around" }, around.map(record => h("li", {}, h("time", {}, this._clock(seconds(record.observed), true)),
+                    h("span", {}, this._action(record), h("small", {}, `${this._engine(record)}. ${t`Déclenché par ${this._trigger(record)}`}`)))))
+                    : h("p", { class: "note" }, t("Aucune dans les deux minutes.")),
+            ]);
+    }
+
+    _rooms(record) {
+        const ids = [...(record.entities || []), ...(record.effects || []).map(effect => effect.entity), this._entityOf(record.outputTopic)].filter(Boolean);
+        return [...new Set(ids.map(id => this._roomName(roomOf(this._hass, id))).filter(Boolean))].join(", ");
+    }
+
+    _trail() {
+        const { records, truncated } = this._data;
+        const parts = [];
+        let day;
+        for (const record of records) {
+            const at = seconds(record.observed);
+            const name = this._date(at);
+            if (name !== day) parts.push(h("h3", { class: "day" }, name));
+            day = name;
+            const failed = ["error", "timeout"].includes(record.stage);
+            const tag = failed ? t(STAGES[record.stage]) : record.effects?.length ? t("Confirmé") : t(STAGES[record.stage]);
+            parts.push(h("button", { class: "line", "data-key": record.record, "aria-pressed": String(this._open?.key === record.record), onclick: () => this._toggle(record), onkeydown: event => {
+                const next = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+                const other = next && records[records.indexOf(record) + next];
+                if (!other) return;
+                event.preventDefault();
+                [...this.shadowRoot.querySelectorAll(".line")].find(e => e.dataset.key === other.record)?.focus();
+                this._toggle(other);
+            } },
+                h("time", {}, this._clock(at, true)),
+                h("span", { class: "room soft" }, this._rooms(record)),
+                h("span", {}, this._action(record), h("div", { class: "soft under" }, t`Déclenché par ${this._trigger(record)}`)),
+                h("span", { class: "by soft" }, h("i", { class: "dot", style: { background: ENGINE_COLOURS[record.engine || "nodered"] } }), this._engine(record)),
+                h("span", { class: "from soft" }, this._trigger(record)),
+                h("span", { class: `soft tag ${record.stage}` }, tag, record.took >= 1 && h("div", { class: "soft" }, duration(record.took)))));
+        }
+        return h("section", { class: "trail", "aria-label": t("Piste d’audit") },
+            h("div", { class: "head", "aria-hidden": "true" }, h("span", {}, t("Heure")), h("span", { class: "room" }, t("Pièce")), h("span", {}, t("Action")),
+                h("span", { class: "by" }, t("Par")), h("span", { class: "from" }, t("Déclencheur")), h("span", {}, t("Résultat"))),
+            parts, truncated && (this._shown < 2000
+                ? h("button", { class: "load", "data-key": "load", onclick: () => { this._shown += BATCH; this._load(); } }, t("Afficher plus d’événements"))
+                : h("p", { class: "note" }, t("Seuls les 2 000 plus récents sont listés. Touchez une barre ou ajoutez un filtre pour voir les autres."))));
+    }
+
+    /** A run drawn like a flow, then the same steps as a timed table, then the identifiers. */
+    _sequence(record) {
+        const entries = this._entries(record);
+        const at = value => `${this._clock(value, true)}${(value % 1).toFixed(3).slice(1).replace(".", new Intl.NumberFormat(language()).format(1.1)[1])}`;
+        const last = entries.at(-1);
+        const facts = [
+            [t("Pièce"), this._rooms(record)],
+            [t("Action"), record.action],
+            [t("Entité"), (record.entities || []).join(", ")],
+            ["MQTT", record.outputType === "mqtt out" && record.outputTopic],
+            [t("Durée"), last.time > entries[0].time && duration(last.time - entries[0].time)],
+        ].filter(([, value]) => value);
+        return h("div", {},
+            h("ol", { class: "wires" }, entries.map(({ colour, cls = "", label, wait, notes }) => h("li", { class: wait >= 1 ? "late" : "" }, h("div", {},
+                h("div", { class: `node ${cls}`, style: colour ? { background: colour } : {} }, label), notes[0] && h("small", {}, notes[0]))))),
+            h("table", { class: "audit" },
+                h("thead", {}, h("tr", {}, [t("Heure"), t("Étape"), t("Précisions")].map(text => h("th", { scope: "col" }, text)))),
+                h("tbody", {}, entries.map(({ cls = "", label, time, notes }) => h("tr", { class: cls === "failed" ? "failed" : "" }, h("td", {}, at(time)), h("td", {}, label), h("td", {}, notes.join(" · ")))))),
+            facts.length > 0 && h("dl", { class: "facts" }, facts.map(([name, value]) => [h("dt", {}, name), h("dd", {}, value)])),
+            this._verdict(record), this._openIn(record));
     }
 }
 
 const CARDS = [
     [NodeRedAuditCard, "nodered-audit-card", "nodered2homeassistant : journal d’audit", "Filtre tout l’historique et rejoue chaque séquence."],
+    [NodeRedExplorerCard, "nodered-explorer-card", "nodered2homeassistant : explorateur grand écran", "Pièces, piste d’audit et détail côte à côte. Pour un ordinateur, dans une vue Panneau."],
     [NodeRedFlowCard, "nodered-flow-card", "nodered2homeassistant : explication d’une entité", "Montre quel flux Node-RED, automatisation ou script a causé un changement."],
 ];
 

@@ -205,6 +205,20 @@ async def test_node_red_starts_a_script_then_an_automation(hass, entry, hass_ws_
     assert {r.get("engine") for r in (await query(client, engine="mixed"))["records"]} == {None, "script", "automation"}
 
 
+async def test_person_and_all_that_followed(hass, entry, hass_ws_client, hass_admin_user):  # noqa: F811
+    await automate(
+        hass, {"id": "a1", "alias": "Suite", "triggers": [{"trigger": "state", "entity_id": "light.a", "to": "on"}], "actions": [light("light.b")]},
+        {"id": "a2", "alias": "Porte", "triggers": [ON_DOOR], "actions": [light("light.z")]},
+        scripts={"accueil": {"alias": "Accueil", "sequence": [light("light.a")]}},
+    )
+    await hass.services.async_call("script", "accueil", context=Context(user_id=hass_admin_user.id))
+    await move(hass)
+    client = await hass_ws_client(hass)
+    assert {r["entity"] for r in (await query(client, person=hass_admin_user.name))["records"]} == {"light.a", "light.b"}
+    assert (await query(client, person="Personne"))["records"] == []
+    assert (await summary(client, [0, dt_util.utcnow().timestamp() + 60]))["people"] == [hass_admin_user.name]
+
+
 async def test_automation_starts_node_red(hass, entry, hass_ws_client):  # noqa: F811
     await automate(hass, {"id": "a1", "alias": "Porte", "triggers": [ON_DOOR], "actions": [light("light.a"), light("light.b")]})
     await move(hass)

@@ -2,9 +2,9 @@
 
 English | [Français](README.fr.md)
 
-Follow what acts on your home: Node-RED flows, Home Assistant automations and scripts, or any mix of them. The palette publishes the results of Node-RED over MQTT. The integration reads the automations and scripts by itself. It keeps everything for 7 days by default and provides two cards that answer “why did this light turn on?”.
+Follow what acts on your home: Node-RED flows, Home Assistant automations and scripts, or any mix of them. The palette publishes the results of Node-RED over MQTT. The integration reads the automations and scripts by itself. It keeps everything for 7 days by default and provides three cards that answer “why did this light turn on?”.
 
-![Node-RED flow card](docs/card.en.png)
+![Node-RED flow card](docs/why-card.en.png)
 
 ## Installation
 
@@ -74,29 +74,72 @@ The cards and the palette are in French or English. The cards follow the languag
 
 ## Audit journal
 
-![Node-RED audit journal card](docs/journal.en.png)
+![Node-RED audit journal card](docs/journal-card.en.png)
 
 `custom:nodered-audit-card` browses the whole history, whatever its size:
 
 - **Period**: 24 hours, 7 days, 30 days or two dates. Tap a bar of the chart to zoom in on that day, then on those hours.
-- **Filters**: engine (Node-RED, automations, scripts or mixed), event type, origin (MQTT, HTTP, Home Assistant, inject), flow, result and free search. Each choice shows how many events match.
+- **Filters**: room or whole floor, engine (Node-RED, automations, scripts or mixed), event type, origin (MQTT, HTTP, Home Assistant, inject), flow, result and free search. Each choice shows how many events match.
 - **Calendar**: the “Calendar” view replaces the chart with a grid of days and two-hour slots. Tap a slot to list its events. Red slots contain a problem.
 - **Sequence**: tap an event to see how it unfolded, from its origin to the home, with the time of each step. The arrows move between runs of the same sequence.
 
-![Calendar view](docs/calendar.en.png)
+![Calendar view](docs/calendar-card.en.png)
 
 “Confirmed change” means that Home Assistant attributes a state change to the call. “No change seen” means that the Action node returned without changing anything, often because the entity was already in the requested state.
 
-Options: `title`, `hours` (24, 168 or 720), `view` (`bars` or `calendar`), `flow` (flow shown at first) and `node_red_url`.
+Options: `title`, `hours` (24, 168 or 720), `view` (`bars` or `calendar`), `area` (room shown at first), `flow` (flow shown at first), `topics` (see below) and `node_red_url`.
 
 The journal contains the activity of Node-RED, automations and scripts. To explain changes that come from elsewhere too, use the next card.
 
+## Audit explorer, for a large screen
+
+![Audit explorer: rooms over time, who acts, audit trail and detail of one event](docs/explorer.en.png)
+
+`custom:nodered-explorer-card` shows everything side by side on a computer. Put it alone in a view of type **Panel**, on a screen at least 1,000 pixels wide:
+
+- **Where and when**: one line per room, one column per slot of time. Click a cell to list what happened there, a room to keep only this room, or a bar to zoom in. A red cell contains a problem.
+- **Who acts**: the share of Node-RED, automations and scripts, and the most active ones. Click one to filter.
+- **Audit trail**: time, room, action, author, trigger and result of each event. The up and down arrows of the keyboard move from one event to the next.
+- **Detail**: the whole chain drawn like a flow, then each step with its time to the millisecond, the entity, the MQTT topic and the duration. The arrows move between runs of the same sequence.
+
+Options: `title`, `hours` (24, 168 or 720), `area`, `topics` and `node_red_url`.
+
+### Filters of the explorer
+
+It has the filters of the journal, and five more. They all combine:
+
+| Filter | What it keeps |
+| --- | --- |
+| **Show: Unexplained changes** | State changes that no recorded action explains. See below |
+| **Time of day** | Night, morning, afternoon, evening, or your own hours, every day of the period |
+| **Person** | What a Home Assistant account started directly, such as a script, and everything that followed |
+| **Repeat** | Entities acted on too often: 3 times in 1 minute, 4 times in 10 minutes or 10 times in 1 hour |
+| **Duration** | Actions slower than 1 second to 5 minutes, from the trigger to the result or to the first change. Waits asked by the flow, such as a delay node, do not count |
+
+Here, **Night** and **4 times in 10 min** together reveal a garden light that keeps switching on and off:
+
+![Explorer filtered on the night and on repeated actions: a garden light switches on and off six times in ten minutes](docs/explorer-filters.en.png)
+
+### Unexplained changes
+
+![Unexplained changes: rooms over time, origin given by the logbook, and detail of one change](docs/explorer-changes.en.png)
+
+This view compares the logbook of Home Assistant with the recorded actions, and keeps what nothing explains: a wall switch, a vendor app, a dashboard, an internal timer. When the logbook names an account or an automation, it is shown as the origin, and the **Person** filter applies to it. The detail lists the actions recorded in the same room in the two minutes before.
+
+It covers what can be acted on: lights, switches, covers, locks, alarm, climate, fans, valves, media players, vacuums, sirens, humidifiers and input booleans, not sensors. It goes back as far as the recorder of Home Assistant, 10 days by default, and does not include entities excluded from it.
+
+### Rooms
+
+Rooms and floors are the areas of Home Assistant, set on the entity or on its device. An event belongs to the rooms of the entities it targeted or changed. “No room” gathers the others: entities without an area, messages and backups. To give a room to direct MQTT commands, tie their topics to an entity with the `topics` option.
+
 ## Explain an entity
 
-`custom:nodered-flow-card` starts from an entity. Two filters help you find it:
+`custom:nodered-flow-card` starts from an entity. Four filters help you find it:
 
+- **Room**: one room or a whole floor. Only rooms with an action in the period are listed.
 - **Family**: lights, switches, covers, alarm, and so on. Only families with an action in the period are listed. It also narrows the timeline and the list.
-- **Entity or topic**: type part of a name or an identifier, without accents and in any order. The most active entities come first. Entities without any action also appear once you type.
+- **Engine**: what Node-RED, an automation, a script or a mix of them did.
+- **Entity or topic**: type part of a name, a room or an identifier, without accents and in any order. The most active entities come first. Entities without any action also appear once you type.
 
 The timeline shows when each entity was active and when an action was made. Tap a row to isolate the entity. Tap an event to see its route: trigger, branches taken, waits, action and resulting change. Each state change carries a level of confidence:
 
@@ -111,6 +154,7 @@ For Node-RED, a certain link needs palette 0.4 or later, a new click on **Enable
 | Option | Purpose |
 | --- | --- |
 | `family` | Family shown at first, as a domain: `light`, `cover`… Empty: all |
+| `area` | Room shown at first, as the identifier of an area. Empty: all |
 | `entity` | Entity shown at first. Empty: all |
 | `hours` | Period: 1, 6, 24 or 168 |
 | `topics` | Command topics by entity, to link direct MQTT commands. Example: `light.hallway: [zigbee2mqtt/hallway/set]` |
@@ -145,6 +189,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 ## Upgrade
 
+- **From 0.9.1**: update the integration, restart, then reload the page. The palette has not changed. The database is converted at startup: you cannot go back to 0.9 afterwards without deleting `nodered2homeassistant.db`. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
 - **From 0.9.0**: update the integration, restart, then reload the page. The history is now for administrators only, and `sensor.node_red_audit` no longer has a `records` attribute. The palette has not changed.
 - **From 0.8**: update the integration and the palette, restart both, then reload the pages. Your **HA audit** nodes keep working as they are: **HA action** is now called **Description**, and **Target** is called **HA entity**.
 - **From 0.7**: update the integration, restart, then reload the page. The palette has not changed.
@@ -183,7 +228,7 @@ Each route is limited to its origin and its last 63 steps. The manual **HA audit
 
 ## Compatibility
 
-Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.9 was tested with Home Assistant 2026.10.4 and Node-RED 5.0.12, and version 0.6 with `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
+Node-RED 3.1 or later and Node.js 18 or later, with a Node.js version supported by your palettes. Version 0.10 was tested with Home Assistant 2026.10.4, version 0.9 with Node-RED 5.0.12, and version 0.6 with `node-red-contrib-home-assistant-websocket` 0.89.1. Tests: `node --test tests/*.test.js`, then `pip install -r tests/requirements.txt` and `python -m pytest`.
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
 

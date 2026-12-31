@@ -9,7 +9,7 @@ import sqlite3
 
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import callback
-from homeassistant.helpers import target as target_helper
+from homeassistant.helpers import device_registry as dr, entity_registry as er, target as target_helper
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -276,14 +276,44 @@ class AuditHub:
         if self._rows or self._effects:
             self._schedule_flush()
 
-    async def async_search(self, *args):
-        return await self.hass.async_add_executor_job(self.db.search, *args)
+    @callback
+    def _areas(self, filters):
+        """The area of each entity, and of each MQTT topic that the card ties to an entity."""
+        devices = dr.async_get(self.hass).devices
+        areas = {}
+        for entry in er.async_get(self.hass).entities.values():
+            device = devices.get(entry.device_id) if entry.device_id else None
+            if area := entry.area_id or (device and device.area_id):
+                areas[entry.entity_id] = area
+        for topic, entity in (filters.get("links") or {}).items():
+            if entity in areas:
+                areas[topic] = areas[entity]
+        return areas
+
+    @callback
+    def _prepare(self, filters):
+        """Replace the chosen areas by their entities. An empty area stands for "no room"."""
+        if not (chosen := filters.get("areas")):
+            return filters
+        areas = self._areas(filters)
+        return {**filters, "rooms": {
+            "inside": [entity for entity, area in areas.items() if area in chosen], "all": list(areas), "none": "" in chosen,
+        }}
+
+    async def async_search(self, start, end, filters, limit):
+        return await self.hass.async_add_executor_job(self.db.search, start, end, self._prepare(filters), limit)
+
+    async def async_rooms(self, edges, filters):
+        return await self.hass.async_add_executor_job(self.db.rooms, edges, self._prepare(filters), self._areas(filters))
+
+    async def async_proofs(self, *args):
+        return await self.hass.async_add_executor_job(self.db.proofs, *args)
 
     async def async_entities(self, *args):
         return await self.hass.async_add_executor_job(self.db.entities, *args)
 
-    async def async_summary(self, *args):
-        return await self.hass.async_add_executor_job(self.db.summary, *args)
+    async def async_summary(self, edges, filters):
+        return await self.hass.async_add_executor_job(self.db.summary, edges, self._prepare(filters))
 
     async def async_get(self, record):
         return await self.hass.async_add_executor_job(self.db.get, record)

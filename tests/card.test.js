@@ -103,7 +103,38 @@ test("the search ignores accents, case and word order", () => {
     assert.deepEqual(ids(""), ["light.salon", "switch.entree_ext", "light.entree"]);
     assert.equal(card.familyOf("light.a"), "light");
     assert.equal(card.familyOf("z2m/a/set"), "mqtt");
-    assert.deepEqual(card.lanes([record(T, { effects: [{ entity: "switch.b" }] })], 5, "switch").map(l => l.id), ["switch.b"]);
+    assert.deepEqual(card.lanes([record(T, { effects: [{ entity: "switch.b" }] })], 5, id => id.startsWith("switch.")).map(l => l.id), ["switch.b"]);
+});
+
+test("rooms come from the entity, else from its device, and floors gather rooms", () => {
+    const hass = {
+        entities: { "light.a": { area_id: "kitchen" }, "light.b": { device_id: "d" }, "light.c": {} }, devices: { d: { area_id: "lounge" } },
+        areas: { kitchen: { area_id: "kitchen", floor_id: "ground" }, lounge: { area_id: "lounge", floor_id: "ground" }, attic: { area_id: "attic" } },
+    };
+    assert.deepEqual(["light.a", "light.b", "light.c", "light.x"].map(id => card.roomOf(hass, id)), ["kitchen", "lounge", "", ""]);
+    assert.equal(card.roomOf({}, "light.a"), "");
+    assert.deepEqual(["area:attic", "floor:ground", "none"].map(room => card.areasOf(hass, room)), [["attic"], ["kitchen", "lounge"], [""]]);
+    assert.deepEqual(card.matching([{ id: "light.a", name: "Spot", room: "Entrée", count: 1 }], "entree spot").length, 1);
+});
+
+test("hours of the day become periods, across midnight too", () => {
+    const at = (day, hour) => new Date(2026, 5, day, hour).getTime() / 1000;
+    assert.deepEqual(card.dayWindows(at(10, 3), at(11, 23), "22:00-06:00"), [[at(10, 3), at(10, 6)], [at(10, 22), at(11, 6)], [at(11, 22), at(11, 23)]]);
+    assert.deepEqual(card.dayWindows(at(10, 3), at(11, 9), "06:00-12:00"), [[at(10, 6), at(10, 12)], [at(11, 6), at(11, 9)]]);
+    assert.deepEqual(card.dayWindows(at(10, 13), at(10, 15), "18:00-22:00"), []);
+});
+
+test("only repeated changes of one entity are kept", () => {
+    const list = [["a", 0], ["a", 10], ["b", 11], ["a", 20], ["a", 500]].map(([entity, at]) => ({ entity, at }));
+    assert.deepEqual(card.repeated(list, 3, 60).map(c => c.at), [0, 10, 20]);
+    assert.deepEqual(card.repeated(list, 4, 60), []);
+});
+
+test("changes without an action are found, and only them", () => {
+    const event = (at, state, entity_id = "light.a") => ({ when: T + at, state, entity_id });
+    const events = [event(0, "on"), event(100, "off"), event(200, "unavailable"), event(205, "off"), event(300, "on"), event(400, "off"), event(50, "on", "light.b"), event(10, "unavailable", "light.c"), event(20, "on", "light.c")];
+    const proofs = { effects: [["light.a", T, "on"]], actions: [["light.a", T + 300.5, new Date((T + 299.8) * 1000).toISOString(), "light.turn_on"], ["light.a", T + 400, null, "light.turn_on"]] };
+    assert.deepEqual(card.unexplained(events, proofs).map(c => [c.entity, c.at - T, c.from, c.to]), [["light.a", 400, "on", "off"], ["light.a", 100, "on", "off"], ["light.b", 50, undefined, "on"]]);
 });
 
 test("every French text has an English version", () => {

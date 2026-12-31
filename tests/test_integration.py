@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 from homeassistant.core import Context
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -317,6 +317,98 @@ async def test_families_and_entities(hass, entry, hass_ws_client):
     assert len((await query(client, domain="switch", topics=["z2m/salon/set"]))["records"]) == 2
     await client.send_json_auto_id({"type": f"{DOMAIN}/records", "start": "2026-01-01", "domain": "*"})
     assert not (await client.receive_json())["success"]
+
+
+async def test_rooms(hass, entry, hass_ws_client):
+    areas, entities = ar.async_get(hass), er.async_get(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("x", "1")})
+    kitchen, lounge = areas.async_create("Cuisine").id, areas.async_create("Salon").id
+    dr.async_get(hass).async_update_device(device.id, area_id=lounge)
+    for entity, area, parent in (("light.cuisine", kitchen, None), ("cover.cuisine", kitchen, None), ("light.salon", None, device.id)):
+        domain, name = entity.split(".")
+        entities.async_get_or_create(domain, "x", entity, suggested_object_id=name, device_id=parent)
+        entities.async_update_entity(entity, area_id=area)
+    proven = Context(user_id="node-red")
+    hass.states.async_set("cover.cuisine", "open", context=proven)
+    topic = row(action="", entity="", outputType="mqtt out", outputTopic="z2m/cuisine/set")
+    await send(
+        hass, row(entity="light.cuisine"), row(entity="light.salon"), row(entity="light.cuisine,light.salon"),
+        row(entity="light.ailleurs", context=proven.id), row(entity="light.ailleurs", stage="error"), topic,
+    )
+    client = await hass_ws_client(hass)
+
+    async def count(**extra):
+        return len((await query(client, **extra))["records"])
+
+    links = {"z2m/cuisine/set": "light.cuisine"}
+    # Through a device, through an effect, and through a topic tied to an entity.
+    assert await count(areas=[lounge]) == 2
+    assert await count(areas=[kitchen]) == 3
+    assert await count(areas=[kitchen], links=links) == 4
+    assert await count(areas=[kitchen, lounge]) == 4
+    # One entity must match both filters: the last record opens a cover of the kitchen, and lights another room.
+    assert await count(areas=[kitchen], domain="light") == 2
+    assert await count(areas=[""]) == 2
+    assert await count(areas=[""], links=links) == 1
+
+    now = dt_util.utcnow().timestamp()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/rooms", "edges": [now - 7200, now - 3600, now + 60], "links": links})
+    result = (await client.receive_json())["result"]
+    assert {area: room["total"] for area, room in result.items()} == {kitchen: [0, 4], lounge: [0, 2], "": [0, 1]}
+    assert result[""]["problems"] == [0, 1]
+    assert (await summary(client, [now - 7200, now + 60], areas=[lounge]))["total"] == [2]
+
+
+async def test_time_repetition_and_slowness(hass, entry, hass_ws_client):
+    now = dt_util.utcnow()
+
+    def at(minutes, **extra):
+        moment = (now - timedelta(minutes=minutes)).isoformat()
+        return row(**{"observed": moment, "started": moment, **extra})
+
+    waited = at(200, entity="light.attente", started=(now - timedelta(minutes=202)).isoformat())
+    waited["path"][0].update(type="delay", at=0)
+    waited["path"][1]["at"] = 119000
+    slow = Context(user_id="node-red")
+    await send(
+        hass, *(at(minutes) for minutes in (10, 12, 14, 60)), at(11, entity="light.autre"),
+        waited, at(300, entity="light.lente", started=(now - timedelta(minutes=300, seconds=8)).isoformat()),
+        at(400, entity="light.effet", context=slow.id),
+    )
+    hass.states.async_set("light.effet", "on", context=slow)
+    await send(hass)
+    client = await hass_ws_client(hass)
+
+    async def entities(**extra):
+        return sorted(r["entity"] for r in (await query(client, **extra))["records"])
+
+    ts = now.timestamp()
+    assert await entities(windows=[[ts - 13 * 60, ts], [ts - 305 * 60, ts - 290 * 60]]) == ["light.autre", "light.lente", "light.salon", "light.salon"]
+    # Three times in five minutes. The isolated action and the other light stay out.
+    assert await entities(repeat=[3, 300]) == ["light.salon"] * 3
+    assert await entities(repeat=[4, 300]) == []
+    assert (await summary(client, [ts - 7200, ts + 60], repeat=[3, 300]))["total"] == [3]
+    # A wait asked by the flow is not slowness. A late change is.
+    assert await entities(slower=5) == ["light.effet", "light.lente"]
+    assert [r["took"] for r in (await query(client, entity="light.attente"))["records"]] == [1.0]
+
+
+async def test_proofs(hass, entry, hass_ws_client):
+    proven = Context(user_id="node-red")
+    hass.states.async_set("light.a", "on", context=proven)
+    await send(
+        hass, row(entity="light.a", context=proven.id), row(entity="light.b"), row(entity="light.b", stage="error"),
+        row(entity="light.c"), row(action="", entity="", outputType="mqtt out", outputTopic="z2m/a/set"),
+    )
+    client = await hass_ws_client(hass)
+    now = dt_util.utcnow().timestamp()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/proofs", "start": now - 60, "end": now + 60,
+                                    "entities": ["light.a", "light.b"], "links": {"z2m/a/set": "light.a"}})
+    result = (await client.receive_json())["result"]
+    assert [(entity, new) for entity, _, new in result["effects"]] == [("light.a", "on")]
+    assert sorted((entity, action) for entity, _, _, action in result["actions"]) == [
+        ("light.a", ""), ("light.a", "light.turn_on"), ("light.b", "light.turn_on")]
+    assert not result["truncated"]
 
 
 async def test_reported_actions(hass, entry, hass_ws_client):

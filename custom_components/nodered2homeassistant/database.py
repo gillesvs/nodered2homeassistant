@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from contextlib import closing
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -42,8 +43,15 @@ RESULTS = {
 # Node-RED on one side of a proven link, an automation or a script on the other side.
 MIXED = """(EXISTS (SELECT 1 FROM records o WHERE o.run = records.parent AND (o.engine = 'nodered') <> (records.engine = 'nodered'))
  OR EXISTS (SELECT 1 FROM records o WHERE o.parent = records.run AND (o.engine = 'nodered') <> (records.engine = 'nodered')))"""
+# Whether a record touches an entity, or a topic tied to an entity, of the given list.
+IN_A_ROOM = """(record IN (SELECT record FROM targets WHERE entity IN (SELECT value FROM json_each(?)))
+ OR (context IS NOT NULL AND context IN (SELECT context FROM effects WHERE entity IN (SELECT value FROM json_each(?))))
+ OR (topic IS NOT NULL AND topic IN (SELECT value FROM json_each(?))))"""
 OUTPUTS = {"mqtt out": "mqtt", "http request": "http", "api-call-service": "action", "event": "event"}
 MAX_CHAIN = 10
+# Steps that wait on purpose: a delay is not a slow action.
+WAITS = {"delay", "trigger", "ha-wait-until", "hass:delay", "hass:wait"}
+MAX_PROOFS = 50000
 # The node that reports an action by hand.
 REPORTER = "ha-flow-audit"
 SERVICE = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
@@ -75,6 +83,36 @@ def link(row):
     if engine := row.get("engine"):
         return engine, row["run"], row["parent"]
     return "nodered", row.get("context"), (row.get("trigger") or {}).get("context")
+
+
+def person(row):
+    """The Home Assistant account that started the row directly."""
+    trigger = row.get("trigger") or {}
+    return trigger.get("label") if trigger.get("kind") == "user" else None
+
+
+def took(row):
+    """Seconds from the trigger to the result, without the waits that the flow asks for."""
+    try:
+        total = (datetime.fromisoformat(row["observed"]) - datetime.fromisoformat(row["started"])).total_seconds()
+        waits = sum(
+            step["at"] - before["at"]
+            for before, step in zip(row["path"], row["path"][1:])
+            if before["type"] in WAITS and isinstance(step.get("at"), (int, float)) and isinstance(before.get("at"), (int, float))
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    return round(max(0, total - max(0, waits) / 1000), 3)
+
+
+def bursts(hits, count, seconds):
+    """Records of (entity, time, record), sorted, that belong to `count` hits of one entity within `seconds`."""
+    found = set()
+    for i in range(len(hits) - count + 1):
+        first, last = hits[i], hits[i + count - 1]
+        if first[0] == last[0] and last[1] - first[1] <= seconds:
+            found.update(record for _, _, record in hits[i : i + count])
+    return found
 
 
 def _dump(row):
@@ -109,6 +147,20 @@ class AuditDatabase:
             self._add_filters()
         if version < 2:
             self._add_links()
+        if version < 3:
+            self._add_person_and_duration()
+
+    def _add_person_and_duration(self):
+        with self._db as db:
+            db.execute("BEGIN")
+            db.execute("ALTER TABLE records ADD COLUMN person TEXT")
+            db.execute("ALTER TABLE records ADD COLUMN took REAL")
+            # Row by row: a large history must not fill the memory.
+            for (record,) in db.execute("SELECT record FROM records").fetchall():
+                row = json.loads(db.execute("SELECT data FROM records WHERE record = ?", (record,)).fetchone()[0])
+                db.execute("UPDATE records SET person = ?, took = ? WHERE record = ?", (person(row), took(row), record))
+            db.execute("CREATE INDEX records_person ON records (person)")
+            db.execute("PRAGMA user_version = 3")
 
     def _add_links(self):
         with self._db as db:
@@ -163,9 +215,9 @@ class AuditDatabase:
                 # A running automation first gives a partial record, then completes it.
                 conflict = "REPLACE" if row.get("engine") else "IGNORE"
                 added = db.execute(
-                    f"INSERT OR {conflict} INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    f"INSERT OR {conflict} INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (row["record"], observed, attempt, row["stage"], row.get("outputTopic"),
-                     row.get("context"), _dump(row), *classify(row), *link(row)),
+                     row.get("context"), _dump(row), *classify(row), *link(row), person(row), took(row)),
                 ).rowcount
                 if added:
                     db.executemany(
@@ -243,8 +295,8 @@ class AuditDatabase:
         """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
         entity, topics = filters.get("entity"), filters.get("topics") or ()
-        domain = filters.get("domain")
-        if entity or domain or topics:
+        domain, rooms = filters.get("domain"), filters.get("rooms")
+        if entity or domain or topics or rooms:
             either = []
             if entity:
                 either += [
@@ -252,12 +304,27 @@ class AuditDatabase:
                     "context IN (SELECT context FROM effects WHERE entity = ?)",
                 ]
                 args += [entity, entity]
-            if domain:
+            if domain or rooms:
+                # The same entity must match both: a light of this room, not a light and something of this room.
+                tests, values = [], []
+                if domain:
+                    tests.append("entity GLOB ?")
+                    values.append(f"{domain}.*")
+                if rooms:
+                    tests.append("entity IN (SELECT value FROM json_each(?))")
+                    values.append(json.dumps(rooms["inside"]))
+                test = " AND ".join(tests)
                 either += [
-                    "record IN (SELECT record FROM targets WHERE entity GLOB ?)",
-                    "context IN (SELECT context FROM effects WHERE entity GLOB ?)",
+                    f"record IN (SELECT record FROM targets WHERE {test})",
+                    f"context IN (SELECT context FROM effects WHERE {test})",
                 ]
-                args += [f"{domain}.*"] * 2
+                args += values * 2
+            if rooms and not domain:
+                either.append("topic IN (SELECT value FROM json_each(?))")
+                args.append(json.dumps(rooms["inside"]))
+                if rooms["none"]:
+                    either.append(f"NOT {IN_A_ROOM}")
+                    args += [json.dumps(rooms["all"])] * 3
             if topics:
                 either.append(f"topic IN ({_marks(topics)})")
                 args += topics
@@ -275,6 +342,22 @@ class AuditDatabase:
                 args.append(filters[column])
         if result := filters.get("result"):
             where.append(RESULTS[result])
+        if windows := filters.get("windows"):
+            where.append("(" + " OR ".join(["observed BETWEEN ? AND ?"] * len(windows)) + ")")
+            args += [edge for window in windows for edge in window]
+        if name := filters.get("person"):
+            # What this person started, and all that followed.
+            where.append(
+                "run IN (WITH RECURSIVE runs (run) AS (SELECT run FROM records WHERE person = ? "
+                "UNION SELECT o.run FROM records o JOIN runs ON o.parent = runs.run) SELECT run FROM runs WHERE run IS NOT NULL)"
+            )
+            args.append(name)
+        if (slower := filters.get("slower")) is not None:
+            where.append("(took >= ? OR (SELECT MIN(at) FROM effects WHERE effects.context = records.context) - observed >= ?)")
+            args += [slower, slower]
+        if filters.get("burst") is not None:
+            where.append("record IN (SELECT value FROM json_each(?))")
+            args.append(filters["burst"])
         if text := filters.get("search"):
             pattern = "%" + re.sub(r"([\\\\%_])", r"\\\1", text) + "%"
             either = ["data LIKE ? ESCAPE '\\'"]
@@ -287,8 +370,42 @@ class AuditDatabase:
             where.append(f"({' OR '.join(either)})")
         return " AND ".join(where), args
 
+    def _repeated(self, start, end, filters):
+        """Find the entities that act too often, before any other filter."""
+        if not (repeat := filters.get("repeat")):
+            return filters
+        period = "observed BETWEEN ? AND ?"
+        with self._lock:
+            hits = self._db.execute(
+                f"SELECT entity, observed, record FROM records JOIN targets USING (record) WHERE {period} "
+                f"UNION SELECT entity, observed, record FROM records JOIN effects USING (context) WHERE {period} "
+                f"UNION SELECT topic, observed, record FROM records WHERE {period} AND category = 'mqtt' AND topic <> '' "
+                "ORDER BY 1, 2",
+                (start, end) * 3,
+            ).fetchall()
+        return {**filters, "burst": json.dumps(list(bursts(hits, *repeat)))}
+
+    def proofs(self, start, end, entities, links):
+        """What can explain the changes of these entities: proven changes, and actions on them."""
+        names = json.dumps(entities)
+        with self._lock:
+            effects = self._db.execute(
+                "SELECT entity, at, new FROM effects WHERE at BETWEEN ? AND ? "
+                "AND entity IN (SELECT value FROM json_each(?)) LIMIT ?", (start, end, names, MAX_PROOFS),
+            ).fetchall()
+            actions = self._db.execute(
+                "SELECT entity, observed, json_extract(data, '$.called'), json_extract(data, '$.action') "
+                "FROM records JOIN targets USING (record) WHERE observed BETWEEN ? AND ? AND stage <> 'error' "
+                "AND entity IN (SELECT value FROM json_each(?)) "
+                "UNION ALL SELECT links.value, observed, json_extract(data, '$.called'), '' "
+                "FROM records JOIN json_each(?) links ON links.key = topic WHERE observed BETWEEN ? AND ? LIMIT ?",
+                (start, end + 60, names, json.dumps(links), start, end + 60, MAX_PROOFS),
+            ).fetchall()
+        return {"effects": effects, "actions": actions, "truncated": MAX_PROOFS in (len(effects), len(actions))}
+
     def search(self, start, end, filters, limit):
         """Return the newest matching rows first, and whether more exist."""
+        filters = self._repeated(start, end, filters)
         where, args = self._where(start, end, filters)
         with self._lock:
             found = self._db.execute(
@@ -317,6 +434,7 @@ class AuditDatabase:
     def summary(self, edges, filters):
         """Count results between consecutive edges, and what each filter value would give."""
         start, end = edges[0], edges[-1]
+        filters = self._repeated(start, end, filters)
         where, args = self._where(start, end, filters)
         total, problems = [0] * (len(edges) - 1), [0] * (len(edges) - 1)
         facets = {}
@@ -334,8 +452,43 @@ class AuditDatabase:
             where, args = self._where(start, end, filters, skip="engine")
             if mixed := self._db.execute(f"SELECT COUNT(*) FROM records WHERE {where} AND {MIXED}", args).fetchone()[0]:
                 facets["engine"]["mixed"] = mixed
+            people = [name for (name,) in self._db.execute(
+                "SELECT DISTINCT person FROM records WHERE person IS NOT NULL AND observed BETWEEN ? AND ?", (start, end)
+            )]
             oldest = self._db.execute("SELECT MIN(observed) FROM records").fetchone()[0]
-        return {"total": total, "problems": problems, "facets": facets, "oldest": oldest}
+        return {"total": total, "problems": problems, "facets": facets, "people": people, "oldest": oldest}
+
+    def rooms(self, edges, filters, areas):
+        """Count results by room between consecutive edges. The room "" gathers what touches no room."""
+        start, end = edges[0], edges[-1]
+        filters = self._repeated(start, end, filters)
+        where, args = self._where(start, end, filters)
+        size = len(edges) - 1
+        with self._lock:
+            found = {
+                record: (min(bisect_right(edges, observed) - 1, size - 1), stage in ("error", "timeout"))
+                for record, observed, stage in self._db.execute(
+                    f"SELECT record, observed, stage FROM records WHERE {where}", args
+                )
+            }
+            hits = self._db.execute(
+                "WITH rooms AS MATERIALIZED (SELECT key AS entity, value AS area FROM json_each(?)), "
+                f"found AS MATERIALIZED (SELECT record, context, topic FROM records WHERE {where}) "
+                "SELECT record, area FROM found JOIN targets USING (record) JOIN rooms USING (entity) "
+                "UNION SELECT record, area FROM found JOIN effects USING (context) JOIN rooms USING (entity) "
+                "UNION SELECT record, area FROM found JOIN rooms ON rooms.entity = found.topic",
+                (json.dumps(areas), *args),
+            ).fetchall()
+        rooms = {}
+        placed = {record for record, _ in hits}
+        for record, area in (*hits, *((record, "") for record in found if record not in placed)):
+            if record not in found:
+                continue
+            slot, bad = found[record]
+            room = rooms.setdefault(area, {"total": [0] * size, "problems": [0] * size})
+            room["total"][slot] += 1
+            room["problems"][slot] += bad
+        return rooms
 
     def _complete(self, rows):
         """Add resolved entities and proven effects."""
