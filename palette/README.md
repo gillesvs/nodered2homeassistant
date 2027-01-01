@@ -1,12 +1,12 @@
 # nodered2homeassistant
 
 ```bash
-npm install @gillevs/nodered2homeassistant
+npm install @gillesvs/nodered2homeassistant
 ```
 
 Trace Node-RED flows and explain them in Home Assistant. This palette is one half of the project: the other is the Home Assistant integration of the same name.
 
-This package replaces `node-red-contrib-home-assistant-flow-audit`. Node types are unchanged, so existing flows keep working. Uninstall the old package first: both cannot be installed together.
+This package replaces `@gillevs/nodered2homeassistant` and `node-red-contrib-home-assistant-flow-audit`. Node types are unchanged, so existing flows keep working. Uninstall the old package first: two of them cannot be installed together.
 
 Connect one **Global HA audit** collector to **MQTT out** with an empty topic. Choose Home Assistant Action nodes, all outputs (HA, MQTT, HTTP) or all Node-RED flows. Choose all results or only errors and missing completions. Set the timeout and deploy. To capture resolved HA targets, use **Enable Action node audit** in the collector, including after adding Action nodes.
 

@@ -14,7 +14,7 @@ Si solo te interesan las automatizaciones y los scripts, bastan los pasos 2 y 5:
 
 1. Conecta Node-RED y la integración MQTT de Home Assistant al mismo bróker. Permite que Node-RED publique en `nodered_audit/v1/records` y que Home Assistant lea este topic.
 2. En HACS, busca **nodered2homeassistant**, descárgalo y reinicia Home Assistant. Después añade **nodered2homeassistant** en **Dispositivos y servicios**. Si HACS no lo encuentra, añade primero [este repositorio](https://github.com/gillesvs/nodered2homeassistant) como repositorio personalizado de tipo **Integración**. Para instalarlo a mano, copia `custom_components/nodered2homeassistant` en la carpeta `custom_components` de tu configuración.
-3. Instala **@gillevs/nodered2homeassistant** desde el gestor de paletas de Node-RED. Sus nodos aparecen en la categoría del mismo nombre. Añade un único nodo **Global HA audit** conectado a un nodo **mqtt out** con el topic vacío.
+3. Instala **@gillesvs/nodered2homeassistant** desde el gestor de paletas de Node-RED. Sus nodos aparecen en la categoría del mismo nombre. Añade un único nodo **Global HA audit** conectado a un nodo **mqtt out** con el topic vacío.
 4. En el colector, elige el alcance, el filtro y el tiempo de espera. Haz clic en **Enable Action node audit** para capturar el servicio y los destinos resueltos de los nodos Action de Home Assistant, y luego despliega. Vuelve a usar este botón después de añadir o importar nodos Action. Las salidas existentes se conservan y los conflictos se notifican.
 5. Añade a un panel las tarjetas **nodered2homeassistant: audit journal** y **nodered2homeassistant: explain an entity**. La integración las carga por sí misma: no hay que declarar ningún recurso. Para tener una página dedicada, pega [la vista de auditoría](dashboard/audit.yaml) en el editor de configuración sin procesar de un panel vacío.
 
@@ -189,16 +189,22 @@ Las opciones de la integración definen cuánto tiempo se conservan los registro
 
 ## Actualización
 
+- **Desde 0.11**: el paquete npm pasa de `@gillevs` a `@gillesvs` para corregir una errata en el nombre. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes, reinicia Node-RED y recarga el editor. Tus flujos no cambian: los tipos de nodo son los mismos. Elimina primero el paquete antiguo: no se pueden instalar los dos a la vez. La integración de Home Assistant no ha cambiado.
+
+  ```bash
+  npm uninstall @gillevs/nodered2homeassistant
+  npm install @gillesvs/nodered2homeassistant
+  ```
 - **Desde 0.9.1**: actualiza la integración, reinicia y recarga la página. La paleta no ha cambiado. La base de datos se convierte al arrancar: después no puedes volver a 0.9 sin borrar `nodered2homeassistant.db`. Para probar la tarjeta grande, añade una vista de tipo **Panel** con `custom:nodered-explorer-card`.
 - **Desde 0.9.0**: actualiza la integración, reinicia y recarga la página. El historial queda reservado a los administradores, y `sensor.node_red_audit` ya no tiene el atributo `records`. La paleta no ha cambiado.
 - **Desde 0.8**: actualiza la integración y la paleta, reinicia ambas y recarga las páginas. Tus nodos **HA audit** siguen funcionando tal como están: **HA action** ahora se llama **Description**, y **Target** se llama **HA entity**.
 - **Desde 0.7**: actualiza la integración, reinicia y recarga la página. La paleta no ha cambiado.
 - **Desde 0.6**: actualiza la integración y reinicia. A partir de ese momento se siguen las automatizaciones y los scripts. Actualiza también la paleta para vincular las automatizaciones con los flujos de Node-RED que inician. La base de datos se convierte al arrancar: después no puedes volver a 0.6 sin borrar `nodered2homeassistant.db`. Si añades MQTT más tarde, recarga la integración.
-- **Desde 0.5**: el paquete npm pasa a llamarse `@gillevs/nodered2homeassistant`. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes y reinicia Node-RED. Tus flujos no cambian: los tipos de nodo son los mismos. El gestor de paletas no puede hacer este cambio, porque se niega a eliminar nodos en uso.
+- **Desde 0.5**: el paquete npm pasa a llamarse `@gillesvs/nodered2homeassistant`. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes y reinicia Node-RED. Tus flujos no cambian: los tipos de nodo son los mismos. El gestor de paletas no puede hacer este cambio, porque se niega a eliminar nodos en uso.
 
   ```bash
   npm uninstall node-red-contrib-home-assistant-flow-audit
-  npm install @gillevs/nodered2homeassistant
+  npm install @gillesvs/nodered2homeassistant
   ```
 
   En Home Assistant, la integración adopta su nuevo nombre por sí misma. Se conservan el historial, los ajustes, el sensor y los paneles. Recarga la página si no aparece la vista «Calendar».
