@@ -617,11 +617,12 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary-co
 .track { position: relative; height: 18px; margin-top: 2px; background: var(--secondary-background-color); border-radius: 3px; }
 .focus .track { height: 44px; }
 .on { position: absolute; top: 0; bottom: 0; min-width: 1px; background: var(--state-light-active-color, var(--state-active-color, #f5b82e)); opacity: .6; }
-.mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--primary-text-color); }
-.mark.error, .mark.timeout { width: 4px; margin-left: -2px; background: var(--error-color); }
-.mark.timeout { background: var(--warning-color); }
+:host { --n2h-action: #1e88e5; --n2h-error: var(--error-color, #db4437); --n2h-noreply: #8e24aa; }
+.mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--n2h-action); }
+.mark.error, .mark.timeout { width: 4px; margin-left: -2px; background: var(--n2h-error); }
+.mark.timeout { background: var(--n2h-noreply); }
 .mark.none { background: none; border-left: 2px dotted var(--secondary-text-color); }
-.mark.chosen { width: 4px; margin-left: -2px; top: -4px; bottom: -4px; border: 0; background: var(--primary-color); }
+.mark.chosen { width: 4px; margin-left: -2px; top: -4px; bottom: -4px; border: 0; background: var(--primary-text-color); }
 .axis { position: relative; height: 18px; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
 .axis span { position: absolute; transform: translateX(-50%); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; }
@@ -659,8 +660,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--primary-co
 .row .cause { font-size: 13px; line-height: 18px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
 .row .tag { font-size: 13px; }
 .row[aria-expanded="true"] .what { color: var(--primary-color); }
-.tag.error { color: var(--error-color); }
-.tag.timeout { color: var(--warning-color); }
+.tag.error { color: var(--n2h-error); }
+.tag.timeout { color: var(--n2h-noreply); }
 .load { min-height: 44px; color: var(--primary-color); font-size: 14px; }
 ha-card { container-type: inline-size; }
 
