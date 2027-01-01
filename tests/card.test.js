@@ -169,3 +169,23 @@ test("calendar slots stay sorted and follow the local clock", () => {
     assert.equal(card.calendarSlots(at(2026, 11, 30), at(2026, 11, 30, 15, 30))[0].length, 8);
     assert.ok(card.calendarSlots(0, 90 * 86400).flat().length < 1200);
 });
+
+test("a live refresh never cancels a slow answer, and leaves time between two of them", context => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    globalThis.document = { hidden: false };
+    const element = new card.NodeRedFlowCard();
+    let loads = 0;
+    Object.assign(element, { isConnected: true, _load() { loads += 1; }, _request: {} });
+    element._reloadSoon();
+    context.mock.timers.tick(5000);
+    assert.equal(loads, 0);
+    element._request.took = 2000;
+    context.mock.timers.tick(5000);
+    assert.equal(loads, 1);
+    element._reloadSoon();
+    context.mock.timers.tick(19999);
+    assert.equal(loads, 1);
+    context.mock.timers.tick(1);
+    assert.equal(loads, 2);
+    delete globalThis.document;
+});

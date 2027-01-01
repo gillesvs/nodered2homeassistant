@@ -815,7 +815,7 @@ table.audit { width: 100%; color: inherit; border-collapse: collapse; font-size:
     .overview { grid-template-columns: minmax(0, 1fr) 360px; }
 }`;
 
-class NodeRedFlowCard extends HTMLElement {
+export class NodeRedFlowCard extends HTMLElement {
     static getConfigForm() {
         return {
             schema: [
@@ -882,16 +882,18 @@ class NodeRedFlowCard extends HTMLElement {
         this._subscription.catch(() => { this._subscription = undefined; });
     }
 
-    // Busy flows can publish every second. One refresh every five seconds is enough to read.
+    // Busy flows can publish every second. One refresh every five seconds is enough to read, and less often on a slow server.
     _reloadSoon() {
         this._timer ??= setTimeout(() => {
             this._timer = undefined;
-            if (this.isConnected && !document.hidden) this._load();
-        }, 5000);
+            // A new request discards the answer of the previous one: let it finish first.
+            if (this._request && this._request.took === undefined) this._reloadSoon();
+            else if (this.isConnected && !document.hidden) this._load();
+        }, Math.min(60000, Math.max(5000, 10 * (this._request?.took || 0))));
     }
 
     async _load() {
-        const request = (this._request = {});
+        const request = (this._request = { at: Date.now() });
         const now = Date.now();
         const end = now / 1000;
         const start = end - this._hours * 3600;
@@ -955,6 +957,8 @@ class NodeRedFlowCard extends HTMLElement {
         } catch (error) {
             if (this._request !== request) return;
             this._error = this._explainError(error);
+        } finally {
+            request.took = Date.now() - request.at;
         }
         this._render();
     }
@@ -1446,7 +1450,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
     }
 
     async _load() {
-        const request = (this._request = {});
+        const request = (this._request = { at: Date.now() });
         const [start, end] = this._range();
         const days = this._calendar && calendarSlots(start, end);
         const { step, edges } = days ? { edges: [...days.flat().map(([from]) => from), end] } : chartEdges(start, end);
@@ -1465,6 +1469,8 @@ class NodeRedAuditCard extends NodeRedFlowCard {
         } catch (error) {
             if (this._request !== request) return;
             this._error = this._explainError(error);
+        } finally {
+            request.took = Date.now() - request.at;
         }
         this._render();
     }
@@ -1748,7 +1754,7 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
 
     async _load() {
         if (this._filters.show === "unexplained") return this._loadChanges();
-        const request = (this._request = {});
+        const request = (this._request = { at: Date.now() });
         const [start, end] = this._range();
         const { step, edges } = chartEdges(start, end, 60, MAP_STEPS);
         const [first, last] = this._slot || [start, end];
@@ -1771,13 +1777,15 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
         } catch (error) {
             if (this._request !== request) return;
             this._error = this._explainError(error);
+        } finally {
+            request.took = Date.now() - request.at;
         }
         this._render();
     }
 
     /** Compare the logbook with what is recorded, and keep what nothing explains. */
     async _loadChanges() {
-        const request = (this._request = {});
+        const request = (this._request = { at: Date.now() });
         const [start, end] = this._range();
         const { step, edges } = chartEdges(start, end, 60, MAP_STEPS);
         const { category, search, room, day, person, repeat } = this._filters;
@@ -1820,6 +1828,8 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
         } catch (error) {
             if (this._request !== request) return;
             this._error = this._explainError(error);
+        } finally {
+            request.took = Date.now() - request.at;
         }
         this._render();
     }

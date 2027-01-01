@@ -1,6 +1,7 @@
 """SQLite storage. Everything here blocks and must run in the executor."""
 
 from bisect import bisect_right
+from collections import Counter
 from contextlib import closing
 from datetime import datetime
 import json
@@ -137,6 +138,8 @@ class AuditDatabase:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.execute("PRAGMA foreign_keys=ON")
+        # 16 MB instead of 2: the filters look up many scattered entities.
+        self._db.execute("PRAGMA cache_size=-16000")
         self._db.executescript(SCHEMA)
         self._upgrade()
 
@@ -149,6 +152,21 @@ class AuditDatabase:
             self._add_links()
         if version < 3:
             self._add_person_and_duration()
+        if version < 4:
+            self._add_chart_index()
+
+    def _add_chart_index(self):
+        """Let the charts and the filter counts read an index, not the whole records, which are large."""
+        with self._db as db:
+            db.execute("BEGIN")
+            db.execute(
+                "CREATE INDEX records_chart ON records "
+                "(observed, stage, category, kind, flow, engine, topic, context, run, parent, person, took, record)"
+            )
+            for column in ("run", "parent"):
+                db.execute(f"DROP INDEX records_{column}")
+                db.execute(f"CREATE INDEX records_{column} ON records ({column}, engine)")
+            db.execute("PRAGMA user_version = 4")
 
     def _add_person_and_duration(self):
         with self._db as db:
@@ -291,7 +309,7 @@ class AuditDatabase:
             started[other or found["id"]] = found
         return list(started.values())[::-1][:MAX_CHAIN]
 
-    def _where(self, start, end, filters, skip=None):
+    def _where(self, start, end, filters, skip=()):
         """Build the SQL conditions shared by the list, the chart and the filter counts."""
         where, args = ["observed BETWEEN ? AND ?"], [start, end]
         entity, topics = filters.get("entity"), filters.get("topics") or ()
@@ -333,7 +351,7 @@ class AuditDatabase:
             where.append(f"stage IN ({_marks(stages)})")
             args += stages
         for column in (*FACETS, "sequence"):
-            if column == skip:
+            if column in skip:
                 continue
             if column == "engine" and filters.get(column) == "mixed":
                 where.append(MIXED)
@@ -418,13 +436,15 @@ class AuditDatabase:
         """Count the records of each entity, and of each MQTT topic."""
         period = "observed BETWEEN ? AND ?"
         with self._lock:
-            entities = self._db.execute(
-                "SELECT entity, COUNT(*) FROM ("
-                f"SELECT entity, record FROM records JOIN targets USING (record) WHERE {period} "
-                f"UNION SELECT entity, record FROM records JOIN effects USING (context) WHERE {period}"
-                ") GROUP BY entity",
-                (start, end, start, end),
-            ).fetchall()
+            entities = Counter(dict(self._db.execute(
+                f"SELECT entity, COUNT(*) FROM records JOIN targets USING (record) WHERE {period} GROUP BY entity", (start, end)
+            )))
+            # Changed without being targeted. An entity can change several times after one action.
+            entities.update(dict(self._db.execute(
+                f"SELECT entity, COUNT(DISTINCT record) FROM records JOIN effects USING (context) WHERE {period} "
+                "AND NOT EXISTS (SELECT 1 FROM targets WHERE targets.record = records.record AND targets.entity = effects.entity) "
+                "GROUP BY entity", (start, end)
+            )))
             topics = self._db.execute(
                 f"SELECT topic, COUNT(*) FROM records WHERE {period} AND category = 'mqtt' AND topic <> '' GROUP BY topic",
                 (start, end),
@@ -435,23 +455,35 @@ class AuditDatabase:
         """Count results between consecutive edges, and what each filter value would give."""
         start, end = edges[0], edges[-1]
         filters = self._repeated(start, end, filters)
-        where, args = self._where(start, end, filters)
+        # Read the period once, without the facets: each one is counted under the other filters only.
+        where, args = self._where(start, end, filters, skip=FACETS)
+        chosen = [(i, filters[column]) for i, column in enumerate(FACETS) if filters.get(column) is not None]
         total, problems = [0] * (len(edges) - 1), [0] * (len(edges) - 1)
-        facets = {}
+        facets = {column: Counter() for column in FACETS}
+        counts = list(facets.values())
         with self._lock:
-            for observed, stage in self._db.execute(f"SELECT observed, stage FROM records WHERE {where}", args):
-                slot = min(bisect_right(edges, observed) - 1, len(total) - 1)
-                total[slot] += 1
-                problems[slot] += stage in ("error", "timeout")
-            for column in FACETS:
-                # Ignore the filter itself, so that its other values stay reachable.
-                where, args = self._where(start, end, filters, skip=column)
-                facets[column] = dict(self._db.execute(
-                    f"SELECT {column}, COUNT(*) FROM records WHERE {where} GROUP BY {column}", args
-                ).fetchall())
-            where, args = self._where(start, end, filters, skip="engine")
-            if mixed := self._db.execute(f"SELECT COUNT(*) FROM records WHERE {where} AND {MIXED}", args).fetchone()[0]:
-                facets["engine"]["mixed"] = mixed
+            rows = self._db.execute(
+                f"SELECT observed, stage, {MIXED}, {', '.join(FACETS)} FROM records WHERE {where}", args
+            ).fetchall()
+            # Many rows, few combinations: decide once for each of them.
+            kept = set()
+            for combination, count in Counter(row[2:] for row in rows).items():
+                mixed, *values = combination
+                failed = [
+                    i for i, value in chosen
+                    if not (mixed if FACETS[i] == "engine" and value == "mixed" else values[i] == value)
+                ]
+                if not failed:
+                    kept.add(combination)
+                for i in range(len(FACETS)) if not failed else failed if len(failed) == 1 else ():
+                    counts[i][values[i]] += count
+                    if mixed and FACETS[i] == "engine":
+                        counts[i]["mixed"] += count
+            for row in rows:
+                if row[2:] in kept:
+                    slot = min(bisect_right(edges, row[0]) - 1, len(total) - 1)
+                    total[slot] += 1
+                    problems[slot] += row[1] in ("error", "timeout")
             people = [name for (name,) in self._db.execute(
                 "SELECT DISTINCT person FROM records WHERE person IS NOT NULL AND observed BETWEEN ? AND ?", (start, end)
             )]
@@ -464,30 +496,20 @@ class AuditDatabase:
         filters = self._repeated(start, end, filters)
         where, args = self._where(start, end, filters)
         size = len(edges) - 1
-        with self._lock:
-            found = {
-                record: (min(bisect_right(edges, observed) - 1, size - 1), stage in ("error", "timeout"))
-                for record, observed, stage in self._db.execute(
-                    f"SELECT record, observed, stage FROM records WHERE {where}", args
-                )
-            }
-            hits = self._db.execute(
-                "WITH rooms AS MATERIALIZED (SELECT key AS entity, value AS area FROM json_each(?)), "
-                f"found AS MATERIALIZED (SELECT record, context, topic FROM records WHERE {where}) "
-                "SELECT record, area FROM found JOIN targets USING (record) JOIN rooms USING (entity) "
-                "UNION SELECT record, area FROM found JOIN effects USING (context) JOIN rooms USING (entity) "
-                "UNION SELECT record, area FROM found JOIN rooms ON rooms.entity = found.topic",
-                (json.dumps(areas), *args),
-            ).fetchall()
         rooms = {}
-        placed = {record for record, _ in hits}
-        for record, area in (*hits, *((record, "") for record in found if record not in placed)):
-            if record not in found:
-                continue
-            slot, bad = found[record]
-            room = rooms.setdefault(area, {"total": [0] * size, "problems": [0] * size})
-            room["total"][slot] += 1
-            room["problems"][slot] += bad
+        with self._lock:
+            # An entity never contains a comma.
+            for observed, stage, *touched in self._db.execute(
+                "SELECT observed, stage, topic, (SELECT group_concat(entity) FROM targets WHERE targets.record = records.record), "
+                f"(SELECT group_concat(entity) FROM effects WHERE effects.context = records.context) FROM records WHERE {where}", args
+            ):
+                topic, *lists = touched
+                names = [topic, *(name for names in lists if names for name in names.split(","))]
+                slot = min(bisect_right(edges, observed) - 1, size - 1)
+                for area in {areas[name] for name in names if name in areas} or ("",):
+                    room = rooms.get(area) or rooms.setdefault(area, {"total": [0] * size, "problems": [0] * size})
+                    room["total"][slot] += 1
+                    room["problems"][slot] += stage in ("error", "timeout")
         return rooms
 
     def _complete(self, rows):
