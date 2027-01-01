@@ -17,6 +17,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.nodered2homeassistant import backup, hub as hub_module
+from custom_components.nodered2homeassistant.database import AuditDatabase
 
 DOMAIN = "nodered2homeassistant"
 TOPIC = "nodered_audit/v1/records"
@@ -468,3 +469,27 @@ async def test_renames_the_entry_unless_the_user_did(hass, mqtt_mock, title, exp
     assert entry.title == expected
     assert hass.states.get("sensor.node_red_audit")
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_charts_read_an_index_even_after_an_upgrade(tmp_path):
+    path = str(tmp_path / "audit.db")
+    AuditDatabase(path).close()
+    # Back to the indexes of version 3.
+    with sqlite3.connect(path) as db:
+        for name in ("chart", "run", "parent"):
+            db.execute(f"DROP INDEX records_{name}")
+        db.execute("CREATE INDEX records_run ON records (run)")
+        db.execute("CREATE INDEX records_parent ON records (parent)")
+        db.execute("PRAGMA user_version = 3")
+    db.close()
+    audit = AuditDatabase(path)
+    read = []
+    audit._db.set_trace_callback(read.append)
+    audit.summary([0, 1, 2], {"category": "light", "engine": "mixed"})
+    audit.rooms([0, 1, 2], {}, {"light.a": "room"})
+    audit._db.set_trace_callback(None)
+    plans = [plan[3] for sql in read for plan in audit._db.execute(f"EXPLAIN QUERY PLAN {sql}")]
+    assert any("records_chart" in plan for plan in plans)
+    # The records themselves are large: every access goes through an index that holds all it needs.
+    assert not [plan for plan in plans if " records" in plan and "COVERING" not in plan]
+    audit.close()

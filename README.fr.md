@@ -187,6 +187,10 @@ L’option **Suivre les automatisations et scripts Home Assistant** permet de d�
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Seuls les administrateurs peuvent le lire, comme les traces de Home Assistant : les cartes affichent un message aux autres utilisateurs. `sensor.node_red_audit`, visible de tous, ne donne que le nombre de bilans sur 24 heures.
 
+### Mise à niveau depuis 0.10.1
+
+Mettre à jour l’intégration, redémarrer, puis recharger la page. Le premier démarrage est un peu plus long, le temps de préparer la base pour accélérer les cartes. La palette n’a pas changé.
+
 ### Mise à niveau depuis 0.9.0
 
 Mettre à jour l’intégration, redémarrer, puis recharger la page. L’historique est maintenant réservé aux administrateurs et `sensor.node_red_audit` n’a plus d’attribut `records`. La palette n’a pas changé.

@@ -189,6 +189,7 @@ The options of the integration set how long records are kept, from 1 to 90 days.
 
 ## Upgrade
 
+- **From 0.10.1**: update the integration, restart, then reload the page. The first start takes a little longer, to prepare the database for faster cards. The palette has not changed.
 - **From 0.9.1**: update the integration, restart, then reload the page. The palette has not changed. The database is converted at startup: you cannot go back to 0.9 afterwards without deleting `nodered2homeassistant.db`. To try the large card, add a view of type **Panel** with `custom:nodered-explorer-card`.
 - **From 0.9.0**: update the integration, restart, then reload the page. The history is now for administrators only, and `sensor.node_red_audit` no longer has a `records` attribute. The palette has not changed.
 - **From 0.8**: update the integration and the palette, restart both, then reload the pages. Your **HA audit** nodes keep working as they are: **HA action** is now called **Description**, and **Target** is called **HA entity**.
