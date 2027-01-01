@@ -136,7 +136,8 @@ async def test_late_completion_replaces_timeout(hass, entry, hass_ws_client, ord
 
 async def test_rejects_invalid_records(hass, entry, hass_ws_client):
     await send(hass, "{", "[]", row(path=[]), row(observed="hier"), row(stage="<b>"),
-               row(context=12), row(observed="2026-01-01T00:00:00"))
+               row(context=12), row(observed="2026-01-01T00:00:00"),
+               row(omitted="3"), row(omitted=[1]), row(omitted=True))
     client = await hass_ws_client(hass)
     assert not (await query(client))["records"]
 

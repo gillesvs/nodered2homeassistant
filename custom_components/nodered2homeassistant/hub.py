@@ -45,6 +45,9 @@ def parse_row(payload):
     optional = ("attempt", "context", "called", "error", "outputType", "outputTopic", "outputValue")
     if not all(isinstance(row.get(k), (str, type(None))) for k in optional):
         return None
+    # Not isinstance: True is an int too.
+    if type(row.get("omitted")) not in (int, type(None)):
+        return None
     if row["stage"] not in STAGES or not isinstance(row.get("trigger", {}), dict):
         return None
     if not isinstance((row.get("trigger") or {}).get("context"), (str, type(None))):

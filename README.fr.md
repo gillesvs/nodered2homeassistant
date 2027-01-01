@@ -1,6 +1,6 @@
 # nodered2homeassistant
 
-[English](README.md) | Français
+[English](README.md) | Français | [Deutsch](README.de.md) | [Español](README.es.md)
 
 Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Home Assistant, ou un mélange des deux. La palette publie les résultats de Node-RED sur MQTT. L’intégration lit elle-même les automatisations et les scripts. Elle conserve le tout 7 jours par défaut et fournit trois cartes qui répondent à « pourquoi cette lumière s’est allumée ? ».
 
