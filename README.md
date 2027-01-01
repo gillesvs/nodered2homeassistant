@@ -1,6 +1,6 @@
 # node-red to home-assistant full audit trail
 
-English | [Français](README.fr.md)
+English | [Français](README.fr.md) | [Deutsch](README.de.md) | [Español](README.es.md)
 
 Follow what acts on your home: Node-RED flows, Home Assistant automations and scripts, or any mix of them. The palette publishes the results of Node-RED over MQTT. The integration reads the automations and scripts by itself. It keeps everything for 7 days by default and provides three cards that answer “why did this light turn on?”.
 
