@@ -1,9 +1,11 @@
 const { AsyncLocalStorage } = require("node:async_hooks");
 const { randomUUID } = require("node:crypto");
+const { version } = require("./package.json");
 
 // Nodes that act outside Node-RED. They always get their own result.
 const OUTPUTS = new Set(["api-call-service", "ha-api", "ha-fire-event", "mqtt out", "http request"]);
 const MAX_STEPS = 64;
+const HEARTBEAT_MS = 60000;
 const SENSITIVE = /pass|pwd|token|secret|key|code|pin|auth|credential/i;
 
 // Keep only short scalars. Never keep a field or a topic that may hold a credential.
@@ -18,6 +20,35 @@ function summarize(value, label = "") {
         .filter(([k, v]) => !SENSITIVE.test(k) && (typeof v === "string" || typeof v === "boolean" || Number.isFinite(v)))
         .slice(0, 6).map(([k, v]) => k.slice(0, 32) + ": " + String(v).slice(0, 32));
     return fields.length ? fields.join(", ") : undefined;
+}
+
+const HIDDEN = "…";
+
+// Keep the reason of an error, not the values it quotes: a message can hold a code, an address or a token.
+function describeError(error) {
+    const given = [error?.name, error?.code].find(part => typeof part === "string" && part && part !== "Error");
+    const message = typeof error === "string" ? error : typeof error?.message === "string" ? error.message : "";
+    const text = message.slice(0, 2000).split(/[\r\n]/)[0]
+        // Of an address, keep the server only.
+        .replace(/\b([a-z][a-z0-9+.-]*:\/\/)(\S+)/gi, (_, scheme, rest) => {
+            const host = rest.slice(rest.lastIndexOf("@") + 1);
+            return scheme + host.split(/[/?#]/)[0] + (/[/?#]/.test(host) ? "/" + HIDDEN : "");
+        })
+        // "password: x" and "Authorization: Bearer x", up to the next comma.
+        .replace(/([\w-]*(?:pass|pwd|token|secret|key|code|pin|auth|credential)[\w-]*["']?\s*[:=]\s*)[^,;]+/gi, "$1" + HIDDEN)
+        .replace(/\b(bearer|basic)\s+\S+/gi, "$1 " + HIDDEN)
+        .replace(/[^\s@]+@[^\s@]+\.\w+/g, HIDDEN)
+        // Quoted text is often the faulty value. The name of a missing property is not.
+        .replace(/"(.*")?[^"]*$/, (all, closed) => closed ? HIDDEN + all.slice(all.lastIndexOf('"') + 1) : HIDDEN)
+        .replace(/(reading |setting |^|[\s(=:,[])(['`])(.*?)(\2|$)/g, (all, before, quote, value) =>
+            /^(reading|setting) $/.test(before) && /^[\w.]{1,40}$/.test(value) && !SENSITIVE.test(value) ? all : before + HIDDEN)
+        .replace(/\+\d[\d .-]{6,}\d/g, HIDDEN)
+        // Long identifiers, except names such as living_room_ceiling_2.
+        .replace(/[\w+/=-]{20,}/g, part => /\d/.test(part) && !/^[a-z]+(_[a-z0-9]+)+$/.test(part) ? HIDDEN : part)
+        // Codes and phone numbers, except the port of an address.
+        .replace(/(?<!\d|\.\d{1,3}:)\d{4,}/g, HIDDEN)
+        .trim();
+    return [given, text].filter(Boolean).join(": ").slice(0, 160) || "Error";
 }
 
 // Describe what started the route, in terms a person can recognise.
@@ -244,7 +275,7 @@ module.exports = function (RED) {
         if (collector() !== pending.owner) return;
         const { trace, attempt, previousCall, details } = pending;
         if (error) {
-            publish(trace, attempt, "error", { ...details, error: String(error.name || "Error") });
+            publish(trace, attempt, "error", { ...details, error: describeError(error) });
             return;
         }
         if (!pending.timedOut && (pending.forwarded || pending.owner.results === "errors")) return;
@@ -278,7 +309,21 @@ module.exports = function (RED) {
         rebuild();
         if (!collectors.size) RED.events.on("flows:started", rebuild);
         collectors.add(this);
+        // Lets Home Assistant tell a quiet home from a collector that no longer reports.
+        const beat = () => {
+            if (collector() !== this) return;
+            this.send({ _haAuditTransport: true, topic: auditTopic, qos: 1, retain: false, payload: JSON.stringify({
+                heartbeat: 1, version, scope: this.scope, results: this.results, values: this.values
+            }) });
+        };
+        // The first one waits for the other nodes to be ready.
+        const first = setTimeout(beat, 2000);
+        const beats = setInterval(beat, HEARTBEAT_MS);
+        first.unref();
+        beats.unref();
         this.on("close", () => {
+            clearTimeout(first);
+            clearInterval(beats);
             collectors.delete(this);
             if (!collectors.size) RED.events.removeListener("flows:started", rebuild);
             for (const pending of waiting.values()) {
@@ -302,7 +347,9 @@ module.exports = function (RED) {
                 payload: JSON.stringify({
                     ...msg._haFlowAudit, record: randomUUID(),
                     observed: new Date().toISOString(), action: resolve(config.action) || String(config.name || "").slice(0, 256),
-                    entity: resolve(config.entity), stage: config.stage
+                    entity: resolve(config.entity), stage: config.stage,
+                    // Given by a Catch node.
+                    ...(config.stage === "error" && msg.error ? { error: describeError(msg.error) } : {})
                 })
             });
             done();

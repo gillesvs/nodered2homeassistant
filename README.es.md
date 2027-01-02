@@ -130,7 +130,7 @@ Abarca aquello sobre lo que se puede actuar: luces, interruptores, persianas, ce
 
 ### Habitaciones
 
-Las habitaciones y las plantas son las áreas de Home Assistant, definidas en la entidad o en su dispositivo. Un evento pertenece a las habitaciones de las entidades a las que se dirigía o que cambió. «No room» reúne el resto: entidades sin área, mensajes y copias de seguridad. Para dar una habitación a las órdenes MQTT directas, vincula sus topics a una entidad con la opción `topics`.
+Las habitaciones y las plantas son las áreas de Home Assistant, definidas en la entidad o en su dispositivo. Un evento pertenece a las habitaciones de las entidades a las que se dirigía o que cambió. «No room» reúne el resto: entidades sin área, mensajes y copias de seguridad. Las órdenes MQTT directas siguen a la entidad que Home Assistant conoce por el descubrimiento MQTT, como con Zigbee2MQTT. Para las demás, vincula sus topics a una entidad con la opción `topics`.
 
 ## Explicar una entidad
 
@@ -157,7 +157,7 @@ Para Node-RED, un vínculo seguro requiere la paleta 0.4 o posterior, un nuevo c
 | `area` | Habitación mostrada al principio, como identificador de un área. Vacío: todas |
 | `entity` | Entidad mostrada al principio. Vacío: todas |
 | `hours` | Periodo: 1, 6, 24 o 168 |
-| `topics` | Topics de órdenes por entidad, para vincular las órdenes MQTT directas. Ejemplo: `light.hallway: [zigbee2mqtt/hallway/set]` |
+| `topics` | Para entidades sin descubrimiento MQTT. Topics de órdenes por entidad, para vincular las órdenes MQTT directas. Ejemplo: `light.hallway: [zigbee2mqtt/hallway/set]` |
 | `node_red_url` | Añade un enlace al nodo en el editor |
 | `max_lanes` | Número de filas de la cronología (8) |
 | `tolerance` | Diferencia aceptada para un vínculo probable, en segundos (5) |
@@ -183,12 +183,36 @@ Límites:
 
 La opción **Follow Home Assistant automations and scripts** desactiva este seguimiento.
 
+## Alertas y estado de la auditoría
+
+Cada error o falta de respuesta lanza el evento `nodered2homeassistant_problem`. Úsalo para enviar una notificación:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: nodered2homeassistant_problem
+    event_data:
+      stage: error
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.event.data.flow }}, {{ trigger.event.data.name }}: {{ trigger.event.data.error }}"
+```
+
+El evento también incluye `stage` (`error` o `timeout`), `engine`, `action`, `entities`, `topic`, `observed` y `record`. Una misma secuencia lanza como máximo un evento por minuto, y lo que reacciona al evento nunca lanza otro.
+
+- **Causa de un error**: el registro conserva la primera línea del mensaje de Node-RED. Se ocultan los textos entre comillas, los códigos, las direcciones de correo, los identificadores largos y el final de las direcciones web, pero un mensaje redactado de forma poco habitual aún puede contener una palabra privada.
+- **Colector en silencio**: `binary_sensor.node_red_audit_collector` se apaga cuando el colector no ha enviado nada durante unos tres minutos, y las tarjetas lo indican. Necesita la paleta 0.13, y el estado es «desconocido» hasta la primera señal. Si dejas de usar Node-RED, desactiva este sensor y recarga la integración.
+- **Disco lleno**: los registros que no se pueden escribir permanecen en memoria, hasta 5.000, y se escriben en cuanto es posible. Un reinicio los pierde.
+- **Diagnóstico**: el menú de la integración, en **Dispositivos y servicios**, descarga un archivo con versiones y recuentos, sin ningún nombre ni valor.
+
 ## Historial
 
 Las opciones de la integración definen cuánto tiempo se conservan los registros, de 1 a 90 días. Se guardan en `nodered2homeassistant.db`, junto a tu configuración, con un máximo de 200 000 registros. Las copias de seguridad de Home Assistant incluyen este archivo: la escritura se detiene durante la copia y después se reanuda sin pérdidas. Al eliminar la integración también se borra este historial. Solo los administradores pueden leerlo, igual que las trazas de Home Assistant: las tarjetas muestran un mensaje a los demás usuarios. `sensor.node_red_audit`, visible para todos, solo indica el número de registros en 24 horas.
 
 ## Actualización
 
+- **Desde 0.12**: actualiza la integración y la paleta, reinicia ambas y recarga las páginas. Las órdenes MQTT recibidas a partir de ese momento se vinculan a su entidad mediante el descubrimiento MQTT. Los errores indican ahora su causa.
 - **Desde 0.11**: el paquete npm pasa de `@gillevs` a `@gillesvs` para corregir una errata en el nombre. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes, reinicia Node-RED y recarga el editor. Tus flujos no cambian: los tipos de nodo son los mismos. Elimina primero el paquete antiguo: no se pueden instalar los dos a la vez. La integración de Home Assistant no ha cambiado.
 
   ```bash

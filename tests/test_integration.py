@@ -12,12 +12,14 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    async_capture_events,
     async_fire_mqtt_message,
     async_fire_time_changed,
 )
 
 from custom_components.nodered2homeassistant import backup, hub as hub_module
 from custom_components.nodered2homeassistant.database import AuditDatabase
+from custom_components.nodered2homeassistant.diagnostics import async_get_config_entry_diagnostics
 
 DOMAIN = "nodered2homeassistant"
 TOPIC = "nodered_audit/v1/records"
@@ -493,3 +495,145 @@ def test_charts_read_an_index_even_after_an_upgrade(tmp_path):
     # The records themselves are large: every access goes through an index that holds all it needs.
     assert not [plan for plan in plans if " records" in plan and "COVERING" not in plan]
     audit.close()
+
+
+async def discover(hass, domain, name, **config):
+    async_fire_mqtt_message(hass, f"homeassistant/{domain}/{name}/config", json.dumps(
+        {"name": name, "unique_id": f"{domain}{name}", "default_entity_id": f"{domain}.{name}", **config}))
+    await hass.async_block_till_done()
+
+
+async def test_links_mqtt_commands_through_discovery(hass, entry, hass_ws_client):
+    await discover(hass, "light", "salon", **{"~": "z2m/salon", "cmd_t": "~/set"})
+    # Same topic: a setting of the lamp, and a helper that is not what people act on.
+    await discover(hass, "switch", "verrou", command_topic="z2m/salon/set", entity_category="config")
+    await discover(hass, "number", "duree", command_topic="z2m/salon/set")
+    await discover(hass, "cover", "volet", command_topic="z2m/volet/set", set_position_topic="z2m/volet/position", position_topic="z2m/volet")
+    mqtt_out = {"action": "", "entity": "", "outputType": "mqtt out"}
+    await send(hass, row(**mqtt_out, outputTopic="z2m/salon/set"), row(**mqtt_out, outputTopic="z2m/volet/position"),
+               row(**mqtt_out, outputTopic="z2m/inconnu/set"))
+    client = await hass_ws_client(hass)
+    (found,) = (await query(client, entity="light.salon"))["records"]
+    assert found["entities"] == ["light.salon"]
+    assert len((await query(client, entity="cover.volet"))["records"]) == 1
+    await client.send_json_auto_id({"type": f"{DOMAIN}/entities", "start": "2026-01-01T00:00:00+00:00"})
+    assert (await client.receive_json())["result"] == {
+        "entities": {"light.salon": 1, "cover.volet": 1}, "topics": {"z2m/inconnu/set": 1}}
+    # Also written by hand in the card: counted once.
+    now = dt_util.utcnow().timestamp()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/proofs", "start": now - 60, "end": now + 60,
+                                    "entities": ["light.salon"], "links": {"z2m/salon/set": "light.salon"}})
+    assert len((await client.receive_json())["result"]["actions"]) == 1
+
+
+async def test_survives_an_unknown_shape_of_the_discovery_data(hass, entry, hass_ws_client, monkeypatch):
+    monkeypatch.setattr(hass.data["mqtt"], "debug_info_entities", {"light.a": None})
+    await send(hass, row(action="", entity="", outputType="mqtt out", outputTopic="z2m/a/set"))
+    assert len((await query(await hass_ws_client(hass)))["records"]) == 1
+
+
+async def test_problems_fire_one_event(hass, entry):
+    events = async_capture_events(hass, f"{DOMAIN}_problem")
+    await send(hass, row(), row(stage="error", error="No network"), row(stage="error"), row(stage="timeout", action="light.turn_off"))
+    assert [(e.data["stage"], e.data["error"], e.data["entities"]) for e in events] == [
+        ("error", "No network", ["light.salon"]), ("timeout", "", ["light.salon"])]
+    # A flow that answers to the event and fails must not start again for ever.
+    answer = {"kind": "other", "label": "x", "context": events[0].context.id}
+    await send(hass, row(stage="error", action="notify.phone", trigger=answer))
+    assert len(events) == 2
+
+
+async def test_an_automation_on_the_event_never_loops(hass, entry):
+    events = async_capture_events(hass, f"{DOMAIN}_problem")
+    assert await async_setup_component(hass, "automation", {"automation": {
+        "id": "alerte", "alias": "Alerte", "triggers": {"trigger": "event", "event_type": f"{DOMAIN}_problem"},
+        "actions": {"action": "notify.absent"},
+    }})
+    await hass.async_block_till_done()
+    await send(hass, row(stage="error"))
+    for _ in range(3):
+        await send(hass)
+    assert len(events) == 1
+    assert entry.runtime_data.last_day == 2
+
+
+async def test_collector_goes_silent_and_comes_back(hass, entry, hass_ws_client, freezer):
+    sensor = "binary_sensor.node_red_audit_collector"
+    beat = '{"heartbeat":1,"version":"0.13.0","scope":"ha"}'
+
+    async def wait(seconds):
+        freezer.tick(seconds)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await wait(600)
+    # A palette that never reports is not silent.
+    assert hass.states.get(sensor).state == "unknown"
+    async_fire_mqtt_message(hass, TOPIC, beat, retain=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "unknown"
+    async_fire_mqtt_message(hass, TOPIC, beat)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "on"
+    await wait(100)
+    assert hass.states.get(sensor).state == "on"
+    await wait(150)
+    assert hass.states.get(sensor).state == "off"
+    client = await hass_ws_client(hass)
+    assert (await query(client))["collector"]["alive"] is False
+    async_fire_mqtt_message(hass, TOPIC, beat)
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "on"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    # Node-RED stopped while Home Assistant was restarting.
+    assert hass.states.get(sensor).state == "unknown"
+    await wait(250)
+    assert hass.states.get(sensor).state == "off"
+
+
+async def test_failed_writes_are_kept_and_written_later(hass, entry, hass_ws_client, monkeypatch, caplog):
+    database = entry.runtime_data.db
+    write = database._write
+
+    def full(*args):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(database, "_write", full)
+    first, second = row(), row()
+    await send(hass, first)
+    await send(hass, second)
+    client = await hass_ws_client(hass)
+    assert not (await query(client))["records"]
+    assert caplog.text.count("Cannot write the audit history") == 1
+    monkeypatch.setattr(database, "_write", write)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=70))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert {r["record"] for r in (await query(client))["records"]} == {first["record"], second["record"]}
+
+
+async def test_waiting_records_are_capped(hass, entry, monkeypatch):
+    def full(*args):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(entry.runtime_data.db, "_write", full)
+    monkeypatch.setattr(hub_module, "MAX_WAITING", 3)
+    rows = [row() for _ in range(5)]
+    await send(hass, *rows)
+    assert [r["record"] for _, r, _ in entry.runtime_data._rows] == [r["record"] for r in rows[2:]]
+
+
+async def test_a_record_that_cannot_be_stored_does_not_block_the_others(hass, entry, hass_ws_client, caplog):
+    good = row()
+    await send(hass, row(error="\ud800"), good)
+    assert [r["record"] for r in (await query(await hass_ws_client(hass)))["records"]] == [good["record"]]
+    assert "could not be stored" in caplog.text
+
+
+async def test_diagnostics_hold_no_name(hass, entry, caplog):
+    await send(hass, row(), "{", "{", '{"heartbeat":1,"version":"0.13.0"}')
+    assert [r.levelname for r in caplog.records if "Ignored an invalid" in r.message] == ["WARNING", "DEBUG"]
+    found = await async_get_config_entry_diagnostics(hass, entry)
+    assert found["invalid_records"] == 2 and found["collector"]["version"] == "0.13.0" and found["collector"]["alive"]
+    assert found["database"]["records"] == 1 and found["database"]["engines"] == {"nodered": 1}
+    assert "salon" not in json.dumps(found) and "Couloir" not in json.dumps(found)

@@ -192,7 +192,10 @@ export const ENGLISH = {
     "Adresse de Node-RED": "Node-RED address",
     "Topics MQTT par entité": "MQTT topics by entity",
     "Ajoute un lien vers le nœud dans l’éditeur.": "Adds a link to the node in the editor.",
-    "Exemple : light.salon: [zigbee2mqtt/salon/set]": "Example: light.kitchen: [zigbee2mqtt/kitchen/set]",
+    "Inutile si l’appareil est en découverte MQTT. Exemple : light.salon: [zigbee2mqtt/salon/set]": "Not needed if the device uses MQTT discovery. Example: light.kitchen: [zigbee2mqtt/kitchen/set]",
+    "Écart accepté pour un lien probable": "Gap accepted for a likely link",
+    "Le collecteur Node-RED ne donne plus de nouvelles depuis le {0}. Les flux exécutés depuis peuvent manquer.": "The Node-RED collector has been silent since {0}. Flows that ran since then may be missing.",
+    "Le collecteur Node-RED ne donne pas de nouvelles depuis le démarrage de Home Assistant. Les flux exécutés depuis peuvent manquer.": "The Node-RED collector has been silent since Home Assistant started. Flows that ran since then may be missing.",
     "Flux affiché à l’ouverture": "Flow shown at first",
     "Nom de l’onglet Node-RED, de l’automatisation ou du script. Vide : tous.": "Name of the Node-RED tab, automation or script. Empty: all.",
     "Filtre tout l’historique et rejoue chaque séquence.": "Filters the whole history and replays each sequence.",
@@ -826,16 +829,17 @@ export class NodeRedFlowCard extends HTMLElement {
                 { name: "entity", selector: { entity: {} } },
                 { name: "hours", selector: { select: { mode: "dropdown", options: PERIODS.map(([value, label]) => ({ value: String(value), label: t(label) })) } } },
                 { name: "max_lanes", selector: { number: { min: 1, max: 20, mode: "box" } } },
+                { name: "tolerance", selector: { number: { min: 0, max: 60, mode: "box", unit_of_measurement: "s" } } },
                 { name: "node_red_url", selector: { text: { type: "url" } } },
                 { name: "topics", selector: { object: {} } },
             ],
             computeLabel: field => ({
                 title: t("Titre"), family: t("Famille affichée (vide : toutes)"), area: t("Pièce affichée (vide : toutes)"), entity: t("Entité à expliquer (vide : toutes)"), hours: t("Période affichée"),
-                max_lanes: t("Nombre de lignes"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité"),
+                max_lanes: t("Nombre de lignes"), tolerance: t("Écart accepté pour un lien probable"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité"),
             })[field.name],
             computeHelper: field => ({
                 node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur."),
-                topics: t("Exemple : light.salon: [zigbee2mqtt/salon/set]"),
+                topics: t("Inutile si l’appareil est en découverte MQTT. Exemple : light.salon: [zigbee2mqtt/salon/set]"),
             })[field.name],
         };
     }
@@ -914,10 +918,11 @@ export class NodeRedFlowCard extends HTMLElement {
             }
             if (this._engineOnly) query.engine = this._engineOnly;
             if (this._problems) query.stages = ["error", "timeout"];
-            const [{ records, truncated }, known] = await Promise.all([
+            const [{ records, truncated, collector }, known] = await Promise.all([
                 this._hass.callWS(query), this._hass.callWS({ type: `${DOMAIN}/entities`, start: query.start }),
             ]);
             if (this._request !== request) return;
+            this._collector = collector;
             this._known = new Map(Object.entries(known.entities));
             for (const [topic, count] of Object.entries(known.topics)) {
                 const id = this._entityOf(topic) || topic;
@@ -962,6 +967,15 @@ export class NodeRedFlowCard extends HTMLElement {
             request.took = Date.now() - request.at;
         }
         this._render();
+    }
+
+    /** Warn that Node-RED may act without leaving a trace. */
+    _silence() {
+        if (this._collector?.alive !== false) return "";
+        const { last } = this._collector;
+        return h("p", { class: "note problem", role: "status" },
+            last ? t`Le collecteur Node-RED ne donne plus de nouvelles depuis le ${new Date(last * 1000).toLocaleString(language(), { dateStyle: "short", timeStyle: "short" })}. Les flux exécutés depuis peuvent manquer.`
+                : t("Le collecteur Node-RED ne donne pas de nouvelles depuis le démarrage de Home Assistant. Les flux exécutés depuis peuvent manquer."));
     }
 
     _explainError(error) {
@@ -1082,7 +1096,7 @@ export class NodeRedFlowCard extends HTMLElement {
     _render() {
         if (!this.shadowRoot || !this._hass) return;
         const active = this.shadowRoot.activeElement?.dataset?.key;
-        const card = h("ha-card", {}, this._header(), this._body());
+        const card = h("ha-card", {}, this._header(), this._silence(), this._body());
         this.shadowRoot.replaceChildren(h("style", {}, CSS), card);
         if (active) [...this.shadowRoot.querySelectorAll("[data-key]")].find(e => e.dataset.key === active)?.focus({ preventScroll: true });
     }
@@ -1391,9 +1405,11 @@ class NodeRedAuditCard extends NodeRedFlowCard {
                 { name: "area", selector: { area: {} } },
                 { name: "flow", selector: { text: {} } },
                 { name: "node_red_url", selector: { text: { type: "url" } } },
+                { name: "topics", selector: { object: {} } },
             ],
-            computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), view: t("Affichage à l’ouverture"), area: t("Pièce affichée (vide : toutes)"), flow: t("Flux affiché à l’ouverture"), node_red_url: t("Adresse de Node-RED") })[field.name],
-            computeHelper: field => ({ flow: t("Nom de l’onglet Node-RED, de l’automatisation ou du script. Vide : tous."), node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur.") })[field.name],
+            computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), view: t("Affichage à l’ouverture"), area: t("Pièce affichée (vide : toutes)"), flow: t("Flux affiché à l’ouverture"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité") })[field.name],
+            computeHelper: field => ({ flow: t("Nom de l’onglet Node-RED, de l’automatisation ou du script. Vide : tous."), node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur."),
+                topics: t("Inutile si l’appareil est en découverte MQTT. Exemple : light.salon: [zigbee2mqtt/salon/set]") })[field.name],
         };
     }
 
@@ -1401,6 +1417,9 @@ class NodeRedAuditCard extends NodeRedFlowCard {
     getCardSize() { return 12; }
 
     setConfig(config) {
+        for (const [entity, topics] of Object.entries(config.topics || {})) {
+            if (!Array.isArray(topics)) throw new Error(t`topics : ${entity} attend une liste`);
+        }
         this._config = { ...config };
         this._hours = Number(config.hours) || 168;
         this._filters = { ...NO_FILTER, room: config.area ? `area:${config.area}` : "", flow: config.flow || "" };
@@ -1466,6 +1485,7 @@ class NodeRedAuditCard extends NodeRedFlowCard {
             ]);
             if (this._request !== request) return;
             this._data = { start, end, step, edges, days, ...summary, records: list.records, truncated: list.truncated };
+            this._collector = list.collector;
             this._error = undefined;
         } catch (error) {
             if (this._request !== request) return;
@@ -1719,7 +1739,7 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
                 { name: "topics", selector: { object: {} } },
             ],
             computeLabel: field => ({ title: t("Titre"), hours: t("Période affichée"), area: t("Pièce affichée (vide : toutes)"), node_red_url: t("Adresse de Node-RED"), topics: t("Topics MQTT par entité") })[field.name],
-            computeHelper: field => ({ node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur."), topics: t("Exemple : light.salon: [zigbee2mqtt/salon/set]") })[field.name],
+            computeHelper: field => ({ node_red_url: t("Ajoute un lien vers le nœud dans l’éditeur."), topics: t("Inutile si l’appareil est en découverte MQTT. Exemple : light.salon: [zigbee2mqtt/salon/set]") })[field.name],
         };
     }
 
@@ -1728,9 +1748,6 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
     getGridOptions() { return { columns: "full", min_columns: 12 }; }
 
     setConfig(config) {
-        for (const [entity, topics] of Object.entries(config.topics || {})) {
-            if (!Array.isArray(topics)) throw new Error(t`topics : ${entity} attend une liste`);
-        }
         super.setConfig({ hours: 24, ...config });
     }
 
@@ -1771,6 +1788,7 @@ class NodeRedExplorerCard extends NodeRedAuditCard {
                 call("records", { start: iso(first), end: iso(last), limit: Math.min(2000, this._shown), ...query }),
             ]);
             if (this._request !== request) return;
+            this._collector = list.collector;
             this._data = { start, end, step, edges, ...summary, rooms, records: list.records, truncated: list.truncated };
             this._error = undefined;
             // There is room for a detail: never leave it empty.

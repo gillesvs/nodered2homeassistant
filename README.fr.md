@@ -130,7 +130,7 @@ Elle couvre ce qui se commande : lumières, interrupteurs, volets, serrures, ala
 
 ### Pièces
 
-Les pièces et les étages sont ceux de Home Assistant, définis sur l’entité ou sur son appareil. Un événement appartient aux pièces des entités qu’il visait ou qu’il a changées. « Sans pièce » regroupe le reste : entités sans pièce, messages, sauvegardes. Pour donner une pièce aux commandes MQTT directes, relier leurs topics à une entité avec l’option `topics`.
+Les pièces et les étages sont ceux de Home Assistant, définis sur l’entité ou sur son appareil. Un événement appartient aux pièces des entités qu’il visait ou qu’il a changées. « Sans pièce » regroupe le reste : entités sans pièce, messages, sauvegardes. Les commandes MQTT directes suivent l’entité que Home Assistant connaît par la découverte MQTT, comme avec Zigbee2MQTT. Pour les autres, relier leurs topics à une entité avec l’option `topics`.
 
 ## Expliquer une entité
 
@@ -157,7 +157,7 @@ Pour Node-RED, le lien certain demande la palette 0.4 et un nouveau clic sur **A
 | `area` | Pièce affichée à l’ouverture, sous forme d’identifiant de pièce. Vide : toutes |
 | `entity` | Entité affichée à l’ouverture. Vide : toutes |
 | `hours` | Période : 1, 6, 24 ou 168 |
-| `topics` | Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
+| `topics` | Pour les entités sans découverte MQTT. Topics de commande par entité, pour relier les commandes MQTT directes. Exemple : `light.couloir: [zigbee2mqtt/couloir/set]` |
 | `node_red_url` | Ajoute un lien vers le nœud dans l’éditeur |
 | `max_lanes` | Nombre de lignes de la frise (8) |
 | `tolerance` | Écart accepté pour un lien probable, en secondes (5) |
@@ -183,9 +183,36 @@ Limites :
 
 L’option **Suivre les automatisations et scripts Home Assistant** permet de désactiver ce suivi.
 
+## Alertes et état de l’audit
+
+Chaque erreur ou absence de retour déclenche l’événement `nodered2homeassistant_problem`. Il permet d’envoyer une notification :
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: nodered2homeassistant_problem
+    event_data:
+      stage: error
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.event.data.flow }}, {{ trigger.event.data.name }}: {{ trigger.event.data.error }}"
+```
+
+L’événement donne aussi `stage` (`error` ou `timeout`), `engine`, `action`, `entities`, `topic`, `observed` et `record`. Une même séquence déclenche au plus un événement par minute, et ce qui réagit à l’événement n’en déclenche jamais un autre.
+
+- **Cause d’une erreur** : le bilan garde la première ligne du message donné par Node-RED. Les textes entre guillemets, les codes, les adresses e-mail, les identifiants longs et la fin des adresses web sont masqués, mais un message rédigé de façon inhabituelle peut encore contenir un mot privé.
+- **Collecteur muet** : `binary_sensor.node_red_audit_collector` passe à l’arrêt quand le collecteur n’a rien envoyé depuis environ trois minutes, et les cartes l’indiquent. La palette 0.13 est nécessaire, et l’état reste « inconnu » jusqu’au premier signal. Si Node-RED n’est plus utilisé, désactiver ce capteur et recharger l’intégration.
+- **Disque plein** : les bilans impossibles à écrire restent en mémoire, jusqu’à 5 000, et sont écrits dès que possible. Un redémarrage les perd.
+- **Diagnostic** : le menu de l’intégration, dans **Appareils et services**, télécharge un fichier avec les versions et les nombres, sans aucun nom ni valeur.
+
 ## Historique
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Seuls les administrateurs peuvent le lire, comme les traces de Home Assistant : les cartes affichent un message aux autres utilisateurs. `sensor.node_red_audit`, visible de tous, ne donne que le nombre de bilans sur 24 heures.
+
+### Mise à niveau depuis 0.12
+
+Mettre à jour l’intégration et la palette, redémarrer les deux, puis recharger les pages. Les commandes MQTT reçues à partir de là sont reliées à leur entité grâce à la découverte MQTT. Les erreurs indiquent maintenant leur cause.
 
 ### Mise à niveau depuis 0.11
 

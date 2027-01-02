@@ -83,7 +83,9 @@ async def ws_records(hass, connection, msg):
     rows, truncated = await hub.async_search(
         dt_util.as_utc(start).timestamp(), dt_util.as_utc(end).timestamp(), _filters(msg), msg["limit"]
     )
-    connection.send_result(msg["id"], {"records": [_compact(row) for row in rows], "truncated": truncated})
+    connection.send_result(msg["id"], {
+        "records": [_compact(row) for row in rows], "truncated": truncated, "collector": hub.collector_status(),
+    })
 
 
 @websocket_api.websocket_command({

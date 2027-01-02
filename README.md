@@ -130,7 +130,7 @@ It covers what can be acted on: lights, switches, covers, locks, alarm, climate,
 
 ### Rooms
 
-Rooms and floors are the areas of Home Assistant, set on the entity or on its device. An event belongs to the rooms of the entities it targeted or changed. “No room” gathers the others: entities without an area, messages and backups. To give a room to direct MQTT commands, tie their topics to an entity with the `topics` option.
+Rooms and floors are the areas of Home Assistant, set on the entity or on its device. An event belongs to the rooms of the entities it targeted or changed. “No room” gathers the others: entities without an area, messages and backups. Direct MQTT commands follow the entity that Home Assistant knows through MQTT discovery, as with Zigbee2MQTT. For the others, tie their topics to an entity with the `topics` option.
 
 ## Explain an entity
 
@@ -157,7 +157,7 @@ For Node-RED, a certain link needs palette 0.4 or later, a new click on **Enable
 | `area` | Room shown at first, as the identifier of an area. Empty: all |
 | `entity` | Entity shown at first. Empty: all |
 | `hours` | Period: 1, 6, 24 or 168 |
-| `topics` | Command topics by entity, to link direct MQTT commands. Example: `light.hallway: [zigbee2mqtt/hallway/set]` |
+| `topics` | For entities without MQTT discovery. Command topics by entity, to link direct MQTT commands. Example: `light.hallway: [zigbee2mqtt/hallway/set]` |
 | `node_red_url` | Adds a link to the node in the editor |
 | `max_lanes` | Number of timeline rows (8) |
 | `tolerance` | Gap accepted for a likely link, in seconds (5) |
@@ -183,12 +183,36 @@ Limits:
 
 The option **Follow Home Assistant automations and scripts** turns this off.
 
+## Alerts and health
+
+Each error or missing reply fires the event `nodered2homeassistant_problem`. Use it to send a notification:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: nodered2homeassistant_problem
+    event_data:
+      stage: error
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.event.data.flow }}, {{ trigger.event.data.name }}: {{ trigger.event.data.error }}"
+```
+
+The event also gives `stage` (`error` or `timeout`), `engine`, `action`, `entities`, `topic`, `observed` and `record`. The same sequence fires at most one event per minute, and what reacts to the event never fires another one.
+
+- **Cause of an error**: the record keeps the first line of the message given by Node-RED. Quoted texts, codes, email addresses, long identifiers and the end of web addresses are hidden, but a message written in an unusual way may still hold a private word.
+- **Silent collector**: `binary_sensor.node_red_audit_collector` turns off when the collector has sent nothing for about three minutes, and the cards say so. It needs palette 0.13 and stays “unknown” until the first report. If you stop using Node-RED, disable this sensor and reload the integration.
+- **Full disk**: records that cannot be written stay in memory, up to 5,000, and are written as soon as possible. A restart loses them.
+- **Diagnostics**: the menu of the integration, in **Devices & services**, downloads a file with versions and counts, without any name or value.
+
 ## History
 
 The options of the integration set how long records are kept, from 1 to 90 days. They are stored in `nodered2homeassistant.db`, next to your configuration, with a cap of 200,000 records. Home Assistant backups include this file: writes pause during the copy, then resume without loss. Removing the integration also deletes this history. Only administrators can read it, as for the traces of Home Assistant: the cards show a message to other users. `sensor.node_red_audit`, visible to everyone, only gives the number of records over 24 hours.
 
 ## Upgrade
 
+- **From 0.12**: update the integration and the palette, restart both, then reload the pages. MQTT commands received from then on are linked to their entity through MQTT discovery. Errors now carry their cause.
 - **From 0.11**: the npm package moves from `@gillevs` to `@gillesvs`, to fix a typo in the name. In the Node-RED user directory (`/data` with Docker), run the commands below, then restart Node-RED and reload the editor. Your flows do not change: the node types are the same. Remove the old package first: both cannot be installed together. The Home Assistant integration has not changed.
 
   ```bash

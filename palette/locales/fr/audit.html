@@ -7,4 +7,5 @@
 <p>Envoie la trace de vos flux à l’intégration nodered2homeassistant de Home Assistant. Placer un seul collecteur et le relier à MQTT out avec un topic vide. Le bouton du collecteur ajoute une propriété de sortie aux nœuds Action. Choisir les nœuds Action, toutes les sorties ou tous les flux, puis tous les résultats ou les anomalies. Un retour tardif corrige le bilan de la tentative.</p>
 <p><b>Toutes les sorties</b> convient à l’étude des causes : chaque appel d’un nœud Action, publication MQTT ou requête HTTP produit un bilan, sans le bruit des autres branches.</p>
 <p><b>Valeurs</b> enregistre un résumé court du message déclencheur (par exemple <code>occupancy: true</code>), de la valeur MQTT publiée et de la règle Switch suivie. Les champs et topics dont le nom évoque un code, une clé ou un mot de passe sont ignorés. Désactivé par défaut.</p>
+<p>Une erreur garde la première ligne de son message : textes entre guillemets, codes et adresses sont masqués. Le collecteur se signale aussi chaque minute, pour que Home Assistant sache quand il est muet.</p>
 </script>
