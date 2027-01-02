@@ -61,7 +61,7 @@ test("parallel attempts retain their own paths, targets and completion", () => {
         target: { entity_id: ["light.a", "light.b"], area_id: "living_room" },
         data: { private: "excluded" } };
     finish(second);
-    finish(first, new TypeError("private message"));
+    finish(first, new TypeError("call refused"));
     assert.deepEqual(records.map(r => r.stage), ["returned", "error"]);
     assert.notEqual(records[0].attempt, records[1].attempt);
     assert.deepEqual(records[0].path.map(step => step.id), ["source", "action"]);
@@ -69,8 +69,8 @@ test("parallel attempts retain their own paths, targets and completion", () => {
     assert.equal(records[0].id, records[1].id);
     assert.deepEqual(records[0].target, second._haFlowAuditCall.target);
     assert.equal(records[0].action, "light.turn_on");
-    assert.equal(records[1].error, "TypeError");
-    assert.doesNotMatch(JSON.stringify(records), /private/);
+    assert.equal(records[1].error, "TypeError: call refused");
+    assert.doesNotMatch(JSON.stringify(records), /excluded/);
 });
 
 test("timeout and late completion share an attempt even in errors-only mode", async () => {
@@ -215,4 +215,54 @@ test("the editor texts exist in every language", () => {
     const helps = text => [...text.matchAll(/data-help-name="([^"]+)"/g)].map(m => m[1]);
     assert.deepEqual(helps(read("locales/fr/audit.html")), helps(html));
     assert.doesNotMatch(html, /[éèêàçô]/);
+});
+
+test("an error keeps its reason, never the values it quotes", () => {
+    const reason = error => {
+        const { receive, finish, records } = harness();
+        finish(receive(), error);
+        return records[0].error;
+    };
+    assert.equal(reason(new Error()), "Error");
+    assert.equal(reason({ code: "home_assistant_error", message: "Entity light.living_room_ceiling_lamp_2 not found" }),
+        "home_assistant_error: Entity light.living_room_ceiling_lamp_2 not found");
+    assert.equal(reason("Timeout\nsecond line"), "Timeout");
+    assert.equal(reason(new TypeError("Cannot read properties of undefined (reading 'payload')")),
+        "TypeError: Cannot read properties of undefined (reading 'payload')");
+    assert.equal(reason(new Error("connect ECONNREFUSED 192.168.1.10:1883")), "connect ECONNREFUSED 192.168.1.10:1883");
+    assert.equal(reason(new Error("GET https://bob:s3cr/et@example.org/a/b?token=abc failed")), "GET https://example.org/… failed");
+    assert.equal(reason(new Error("x".repeat(500))).length, 160);
+    for (const [message, hidden] of [
+        ["Invalid code 4321", /4321/], ["Wrong password: hunter two", /hunter|two/], ["Authorization: Bearer abcdef", /abcdef/],
+        ["Cannot call +33 6 12 34 56 78", /12 34/], ["Unknown user bob@example.org", /bob/],
+        ["Unexpected token 'h', \"hunter2\"... is not valid JSON", /hunter2/], ["Invalid value 'hunter2'", /hunter2/],
+        ["Bad \"never closed hunter2", /hunter2/], ["Cannot send abcDEF0123456789abcDEF0", /abcDEF/],
+        ["bot https://api.telegram.org/bot123:AbC/sendMessage", /AbC/], ["Invalid value `hunter2", /hunter2/],
+        ["Cannot read properties of undefined (reading 'secret_hunter2')", /hunter2/],
+    ]) assert.doesNotMatch(reason(new Error(message)), hidden, message);
+});
+
+test("a Catch node gives its reason to the reporting node", () => {
+    const { types, hooks, nodes } = harness();
+    const sent = [];
+    nodes.report = { id: "report", type: "ha-flow-audit", z: "flow" };
+    for (const stage of ["error", "returned"]) {
+        const node = new EventEmitter();
+        types["ha-flow-audit"].call(node, { stage });
+        const event = { source: nodes.source, destination: { id: "report", node: nodes.report }, msg: { _msgid: "m", error: { message: "No network" } } };
+        hooks.preDeliver(event);
+        node.emit("input", event.msg, msg => sent.push(JSON.parse(msg.payload)), error => assert.ifError(error));
+    }
+    assert.deepEqual(sent.map(row => row.error), ["No network", undefined]);
+});
+
+test("one collector reports that it is alive, until it is closed", t => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const { types, records } = harness({ scope: "outputs", values: true });
+    const copy = new EventEmitter();
+    types["ha-flow-audit-collector"].call(copy, {});
+    t.mock.timers.tick(2000);
+    assert.deepEqual(records, [{ heartbeat: 1, version: require("../palette/package.json").version, scope: "outputs", results: "all", values: true }]);
+    t.mock.timers.tick(120000);
+    assert.equal(records.length, 3);
 });

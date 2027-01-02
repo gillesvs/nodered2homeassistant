@@ -116,6 +116,11 @@ def bursts(hits, count, seconds):
     return found
 
 
+def is_storage_failure(error):
+    """The disk or the file is at fault, not the data: the same write can succeed later."""
+    return isinstance(error, sqlite3.OperationalError) or type(error) is sqlite3.DatabaseError
+
+
 def _dump(row):
     # Readable accents, so that a text search finds them.
     return json.dumps(row, separators=(",", ":"), ensure_ascii=False)
@@ -214,7 +219,25 @@ class AuditDatabase:
             self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
 
     def write(self, rows, effects):
-        """Store rows as (observed timestamp, row, entities) and effects as tuples."""
+        """Store rows as (observed timestamp, row, entities) and effects as tuples. Return how many were refused."""
+        try:
+            self._write(rows, effects)
+            return 0
+        except Exception as error:
+            if is_storage_failure(error):
+                raise
+        # One of them cannot be stored, such as a text that is not valid Unicode. Keep the others.
+        lost = 0
+        for part in [([row], []) for row in rows] + [([], [effect]) for effect in effects]:
+            try:
+                self._write(*part)
+            except Exception as error:
+                if is_storage_failure(error):
+                    raise
+                lost += 1
+        return lost
+
+    def _write(self, rows, effects):
         with self._lock, self._db as db:
             for observed, row, entities in rows:
                 attempt = row.get("attempt")
@@ -253,6 +276,17 @@ class AuditDatabase:
                 (MAX_RECORDS,),
             )
             db.execute("DELETE FROM effects WHERE at < ?", (before,))
+
+    def describe(self):
+        """Figures for the diagnostics."""
+        with self._lock:
+            one = lambda sql: self._db.execute(sql).fetchone()[0]  # noqa: E731
+            return {
+                "version": one("PRAGMA user_version"), "records": one("SELECT COUNT(*) FROM records"),
+                "changes": one("SELECT COUNT(*) FROM effects"), "oldest": one("SELECT MIN(observed) FROM records"),
+                "bytes": one("PRAGMA page_count") * one("PRAGMA page_size"),
+                "engines": dict(self._db.execute("SELECT engine, COUNT(*) FROM records GROUP BY engine").fetchall()),
+            }
 
     def count(self, since):
         with self._lock, closing(
@@ -416,7 +450,9 @@ class AuditDatabase:
                 "FROM records JOIN targets USING (record) WHERE observed BETWEEN ? AND ? AND stage <> 'error' "
                 "AND entity IN (SELECT value FROM json_each(?)) "
                 "UNION ALL SELECT links.value, observed, json_extract(data, '$.called'), '' "
-                "FROM records JOIN json_each(?) links ON links.key = topic WHERE observed BETWEEN ? AND ? LIMIT ?",
+                "FROM records JOIN json_each(?) links ON links.key = topic WHERE observed BETWEEN ? AND ? "
+                # Already listed above when Home Assistant knows the topic.
+                "AND NOT EXISTS (SELECT 1 FROM targets WHERE targets.record = records.record AND targets.entity = links.value) LIMIT ?",
                 (start, end + 60, names, json.dumps(links), start, end + 60, MAX_PROOFS),
             ).fetchall()
         return {"effects": effects, "actions": actions, "truncated": MAX_PROOFS in (len(effects), len(actions))}
@@ -446,7 +482,9 @@ class AuditDatabase:
                 "GROUP BY entity", (start, end)
             )))
             topics = self._db.execute(
-                f"SELECT topic, COUNT(*) FROM records WHERE {period} AND category = 'mqtt' AND topic <> '' GROUP BY topic",
+                f"SELECT topic, COUNT(*) FROM records WHERE {period} AND category = 'mqtt' AND topic <> '' "
+                # Counted with its entity when Home Assistant knows the topic.
+                "AND NOT EXISTS (SELECT 1 FROM targets WHERE targets.record = records.record) GROUP BY topic",
                 (start, end),
             ).fetchall()
         return {"entities": dict(entities), "topics": dict(topics)}

@@ -14,6 +14,7 @@ from .const import CARD_URL, DOMAIN, NAME
 from .database import delete
 from .hub import AuditHub
 
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
@@ -42,7 +43,7 @@ async def async_setup_entry(hass, entry):
     await hub.async_start(use_mqtt)
     entry.runtime_data = hub
     entry.async_on_unload(entry.add_update_listener(_reload))
-    await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR])
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
@@ -51,7 +52,7 @@ async def _reload(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
-    if unloaded := await hass.config_entries.async_unload_platforms(entry, [Platform.SENSOR]):
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.async_stop()
     return unloaded
 

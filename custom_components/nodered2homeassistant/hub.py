@@ -6,17 +6,21 @@ from datetime import timedelta
 import json
 import logging
 import sqlite3
+import time
 
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import callback
+from homeassistant.core import Context, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, target as target_helper
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_HOME_ASSISTANT, CONF_RETENTION, DATABASE, DEFAULT_RETENTION, DOMAIN, TARGETS, TOPIC
-from .database import AuditDatabase
+from .const import (
+    CONF_HOME_ASSISTANT, CONF_RETENTION, DATABASE, DEFAULT_RETENTION, DOMAIN, EVENT_PROBLEM, TARGETS, TOPIC,
+)
+from .database import AuditDatabase, classify, link
 from .runs import RunTracker
+from .topics import async_command_topics
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +30,15 @@ RESERVED = ("engine", "run", "parent", "item")
 # State changes wait here until the matching record arrives, usually within milliseconds.
 MAX_CONTEXTS = 1000
 MAX_CHANGES = 50
+# The collector reports every minute. Three missed reports make it silent.
+SILENCE = timedelta(seconds=200)
+# Seconds before the same sequence can raise another event.
+QUIET = 60
+# Seconds during which the command topics are not read again.
+TOPICS_AGE = 30
+# Seconds before writing again after a failure, and how much is kept in memory meanwhile.
+RETRY = 60
+MAX_WAITING = 5000
 
 # TargetSelection replaced TargetSelectorData in Home Assistant 2026.
 Selection = getattr(target_helper, "TargetSelection", None) or target_helper.TargetSelectorData
@@ -68,6 +81,17 @@ def parse_row(payload):
     return observed.timestamp(), row
 
 
+def parse_heartbeat(payload):
+    """Return what the collector says about itself, or None when the payload is something else."""
+    if not isinstance(payload, str) or not payload.startswith('{"heartbeat"') or len(payload) > 1000:
+        return None
+    try:
+        found = json.loads(payload)
+    except ValueError:
+        return None
+    return {key: str(found[key])[:32] for key in ("version", "scope", "results", "values") if key in found}
+
+
 @callback
 def async_get_hub(hass):
     """Return the running hub, or None when the integration is not loaded."""
@@ -89,9 +113,23 @@ class AuditHub:
         self._writing = asyncio.Lock()
         self._listeners = set()
         self._unsubscribe = []
+        self.use_mqtt = False
+        self.collector = {}
+        self.collector_expected = False
+        self.collector_alive = None
+        self._last_beat = None
+        self._started = dt_util.utcnow()
+        self._topics = {}
+        self._topics_at = None
+        self._alerts = OrderedDict()
+        self._alerted = OrderedDict()
+        self._invalid = 0
+        self._failures = 0
+        self._failing = False
         self._runs = RunTracker(self) if entry.options.get(CONF_HOME_ASSISTANT, True) else None
 
     async def async_start(self, use_mqtt=True):
+        self.use_mqtt = use_mqtt
         self.db = await self.hass.async_add_executor_job(AuditDatabase, self.hass.config.path(DATABASE))
         await self._import_legacy()
         await self._maintain()
@@ -102,7 +140,10 @@ class AuditHub:
         if use_mqtt:
             from homeassistant.components import mqtt  # noqa: PLC0415
 
-            self._unsubscribe.append(await mqtt.async_subscribe(self.hass, TOPIC, self.receive, qos=1))
+            self._unsubscribe += [
+                await mqtt.async_subscribe(self.hass, TOPIC, self.receive, qos=1),
+                async_track_time_interval(self.hass, self._check_collector, timedelta(seconds=30)),
+            ]
         if self._runs:
             self._runs.async_start()
 
@@ -114,6 +155,9 @@ class AuditHub:
         # Last chance to keep what a running backup is holding back.
         self._paused = False
         await self.async_flush()
+        if self._flush_timer:
+            self._flush_timer()
+            self._flush_timer = None
         await self.hass.async_add_executor_job(self.db.close)
 
     async def _import_legacy(self):
@@ -133,10 +177,19 @@ class AuditHub:
         await self.async_flush()
         async with self._writing:
             if not self._paused:
-                await self.hass.async_add_executor_job(self.db.purge, (now - self.retention).timestamp())
-        self.last_day = await self.hass.async_add_executor_job(
-            self.db.count, (now - timedelta(days=1)).timestamp()
-        )
+                try:
+                    await self.hass.async_add_executor_job(self.db.purge, (now - self.retention).timestamp())
+                except sqlite3.Error as error:
+                    _LOGGER.warning("Cannot delete the old audit records: %s", error)
+        await self._count()
+
+    async def _count(self):
+        try:
+            self.last_day = await self.hass.async_add_executor_job(
+                self.db.count, (dt_util.utcnow() - timedelta(days=1)).timestamp()
+            )
+        except sqlite3.Error as error:
+            _LOGGER.debug("Cannot count the audit records: %s", error)
         self._notify()
 
     @callback
@@ -153,12 +206,27 @@ class AuditHub:
 
     @callback
     def receive(self, message):
+        if (beat := parse_heartbeat(message.payload)) is not None:
+            # A retained message says nothing about the present.
+            if not message.retain:
+                self.collector, self._last_beat = beat, dt_util.utcnow()
+                self._check_collector()
+            return
         parsed = parse_row(message.payload)
         if parsed is None:
-            _LOGGER.debug("Ignored an invalid audit record")
+            self._invalid += 1
+            # Once is enough to know. The diagnostics give the count.
+            _LOGGER.log(
+                logging.WARNING if self._invalid == 1 else logging.DEBUG,
+                "Ignored an invalid audit record on %s. Check that the palette and the integration have the same version, "
+                "and that only the audit nodes publish to this topic", TOPIC,
+            )
             return
         observed, row = parsed
-        self._rows.append((observed, row, self.resolve(row)))
+        entities = self.resolve(row)
+        self._rows.append((observed, row, entities))
+        if not message.retain:
+            self._alert(row, entities)
         if context := row.get("context"):
             self._known[context] = True
             self._effects += self._changes.pop(context, [])
@@ -171,6 +239,7 @@ class AuditHub:
         """Store a record made from an automation or a script. Return the entities it targets."""
         entities = self.resolve(row)
         self._rows.append((observed, row, entities))
+        self._alert(row, entities)
         self._schedule_flush()
         return entities
 
@@ -178,6 +247,66 @@ class AuditHub:
     def async_add_effect(self, effect):
         self._effects.append(effect)
         self._schedule_flush()
+
+    @callback
+    def _alert(self, row, entities):
+        """Fire an event for a problem, so that an automation can send a notification."""
+        if row["stage"] not in ("error", "timeout"):
+            return
+        # What reacts to this event may fail too: never answer to it, nor repeat the same problem too often.
+        if link(row)[2] in self._alerts:
+            return
+        _, _, flow, sequence = classify(row)
+        now = time.monotonic()
+        if now - self._alerted.get(sequence, -QUIET) < QUIET:
+            return
+        self._alerted[sequence] = now
+        self._alerted.move_to_end(sequence)
+        context = Context()
+        self._alerts[context.id] = True
+        for memory in (self._alerted, self._alerts):
+            if len(memory) > MAX_CONTEXTS:
+                memory.popitem(last=False)
+        self.hass.bus.async_fire(EVENT_PROBLEM, {
+            "stage": row["stage"], "error": row.get("error") or "", "engine": row.get("engine") or "nodered",
+            "flow": flow, "name": row["path"][-1]["name"], "action": row["action"], "entities": entities,
+            "topic": row.get("outputTopic") or "", "observed": row["observed"], "record": row["record"],
+        }, context=context)
+
+    @callback
+    def _check_collector(self, now=None):
+        """Tell whether the collector still reports. None until one has been seen."""
+        since = self._last_beat or (self._started if self.collector_expected else None)
+        late = since is not None and dt_util.utcnow() - since > SILENCE
+        alive = False if late else True if self._last_beat else None
+        if alive is not self.collector_alive:
+            self.collector_alive = alive
+            self._notify()
+
+    def collector_status(self):
+        """For the cards: shown only when the collector is silent."""
+        return {"alive": self.collector_alive, "last": self._last_beat and self._last_beat.timestamp()}
+
+    async def async_diagnostics(self):
+        try:
+            database = await self.hass.async_add_executor_job(self.db.describe)
+        except sqlite3.Error as error:
+            database = {"error": str(error)}
+        return {
+            "mqtt": self.use_mqtt,
+            "collector": {**self.collector, "alive": self.collector_alive, "last": self._last_beat and self._last_beat.isoformat()},
+            "records_24h": self.last_day, "invalid_records": self._invalid, "write_failures": self._failures,
+            "waiting": len(self._rows) + len(self._effects), "paused": self._paused,
+            "command_topics": len(async_command_topics(self.hass)), "database": database,
+        }
+
+    @callback
+    def _commanded(self, topic):
+        """The entities that a direct MQTT command acts on."""
+        now = self.hass.loop.time()
+        if self._topics_at is None or now - self._topics_at > TOPICS_AGE:
+            self._topics, self._topics_at = async_command_topics(self.hass), now
+        return self._topics.get(topic, [])
 
     def resolve(self, row):
         """List the entities an action targets, including through areas, devices, labels and groups."""
@@ -191,7 +320,8 @@ class AuditHub:
             if ids := [i for i in ids if isinstance(i, str) and i and (key != "entity_id" or "." in i)][:500]:
                 clean[key] = ids
         if not clean:
-            return []
+            topic = row.get("outputTopic") if row.get("outputType") == "mqtt out" else None
+            return self._commanded(topic) if topic else []
         found = target_helper.async_extract_referenced_entity_ids(self.hass, Selection(clean))
         # An area contains more than what light.turn_on acts on.
         domain = row["action"].partition(".")[0]
@@ -242,10 +372,7 @@ class AuditHub:
     async def _flush_and_notify(self, now):
         self._flush_timer = None
         await self.async_flush()
-        self.last_day = await self.hass.async_add_executor_job(
-            self.db.count, (dt_util.utcnow() - timedelta(days=1)).timestamp()
-        )
-        self._notify()
+        await self._count()
 
     async def async_flush(self):
         if self._flush_timer:
@@ -253,13 +380,36 @@ class AuditHub:
             self._flush_timer = None
         async with self._writing:
             if not self._paused:
-                await self._write()
+                try:
+                    await self._write()
+                except sqlite3.Error:
+                    if self._flush_timer is None:
+                        self._flush_timer = async_call_later(self.hass, RETRY, self._flush_and_notify)
 
     async def _write(self):
         rows, self._rows = self._rows, []
         effects, self._effects = self._effects, []
-        if rows or effects:
-            await self.hass.async_add_executor_job(self.db.write, rows, effects)
+        if not rows and not effects:
+            return
+        try:
+            lost = await self.hass.async_add_executor_job(self.db.write, rows, effects)
+        except sqlite3.Error as error:
+            self._failures += 1
+            # Keep what could not be written, oldest first, before what arrived meanwhile.
+            self._rows, self._effects = rows + self._rows, effects + self._effects
+            dropped = max(0, len(self._rows) - MAX_WAITING)
+            del self._rows[:dropped]
+            del self._effects[:-MAX_WAITING]
+            if dropped or not self._failing:
+                _LOGGER.error("Cannot write the audit history, next attempt in %s s: %s. Records waiting: %s, lost: %s",
+                              RETRY, error, len(self._rows), dropped)
+            self._failing = True
+            raise
+        if lost:
+            _LOGGER.warning("%s audit records could not be stored", lost)
+        if self._failing:
+            self._failing = False
+            _LOGGER.info("The audit history is written again")
 
     async def async_pause(self):
         """Complete the file, then leave it untouched while a backup copies it."""

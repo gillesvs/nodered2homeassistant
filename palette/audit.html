@@ -99,4 +99,5 @@ RED.nodes.registerType('ha-flow-audit', {
 <p>Sends the trace of your flows to the nodered2homeassistant integration of Home Assistant. Place a single collector and wire it to an MQTT out node with an empty topic. The button of the collector adds an output property to Action nodes. Choose Action nodes, all outputs or all flows, then all results or only problems. A late reply corrects the record of its attempt.</p>
 <p><b>All outputs</b> suits the study of causes: each Action node call, MQTT publication or HTTP request produces a record, without the noise of the other branches.</p>
 <p><b>Values</b> records a short summary of the triggering message (for example <code>occupancy: true</code>), of the published MQTT value and of the Switch rule followed. Fields and topics whose name suggests a code, a key or a password are ignored. Off by default.</p>
+<p>An error keeps the first line of its message: quoted texts, codes and addresses are hidden. The collector also reports every minute, so that Home Assistant can tell when it is silent.</p>
 </script>
