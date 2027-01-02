@@ -10,7 +10,7 @@ Sigue todo lo que actúa en tu casa: flujos de Node-RED, automatizaciones y scri
 
 [![Abrir en Home Assistant Marketplace o HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gillesvs&repository=nodered2homeassistant&category=integration)
 
-Si solo te interesan las automatizaciones y los scripts, bastan los pasos 2 y 5: no hacen falta ni MQTT ni Node-RED.
+Si solo te interesan las automatizaciones y los scripts, bastan los pasos 2 y 5: no hacen falta ni MQTT ni Node-RED. Si añades MQTT más tarde, recarga la integración.
 
 1. Conecta Node-RED y la integración MQTT de Home Assistant al mismo bróker. Permite que Node-RED publique en `nodered_audit/v1/records` y que Home Assistant lea este topic.
 2. En HACS, busca **nodered2homeassistant**, descárgalo y reinicia Home Assistant. Después añade **nodered2homeassistant** en **Dispositivos y servicios**. Si HACS no lo encuentra, añade primero [este repositorio](https://github.com/gillesvs/nodered2homeassistant) como repositorio personalizado de tipo **Integración**. Para instalarlo a mano, copia `custom_components/nodered2homeassistant` en la carpeta `custom_components` de tu configuración.
@@ -149,7 +149,7 @@ La cronología muestra cuándo estuvo activa cada entidad y cuándo se realizó 
 | Likely | Una acción se dirigió a la entidad en el mismo momento, sin pruebas. Es el caso de las órdenes MQTT directas |
 | No action seen | La tarjeta consulta el registro de actividad: usuario u origen desconocido |
 
-Para Node-RED, un vínculo seguro requiere la paleta 0.4 o posterior, un nuevo clic en **Enable Action node audit** y después un despliegue.
+Para Node-RED, un vínculo seguro requiere un clic en **Enable Action node audit** y después un despliegue.
 
 | Opción | Función |
 | --- | --- |
@@ -171,7 +171,7 @@ Cuando un motor inicia otro, el detalle muestra toda la cadena, por ejemplo Node
 | De | A | Vínculo |
 | --- | --- | --- |
 | Node-RED (nodo Action) | Script o automatización que se llama, o automatización activada por el cambio | Sí, con la auditoría de los nodos Action activada |
-| Automatización o script | Flujo de Node-RED iniciado por un cambio de estado o un evento | Sí, con la paleta 0.7 o posterior |
+| Automatización o script | Flujo de Node-RED iniciado por un cambio de estado o un evento | Sí |
 | Cualquiera de los dos | El otro, mediante un mensaje MQTT o un webhook | No: estos mensajes no llevan contexto. Las dos ejecuciones aparecen por separado |
 
 Límites:
@@ -202,7 +202,7 @@ actions:
 El evento también incluye `stage` (`error` o `timeout`), `engine`, `action`, `entities`, `topic`, `observed` y `record`. Una misma secuencia lanza como máximo un evento por minuto, y lo que reacciona al evento nunca lanza otro.
 
 - **Causa de un error**: el registro conserva la primera línea del mensaje de Node-RED. Se ocultan los textos entre comillas, los códigos, las direcciones de correo, los identificadores largos y el final de las direcciones web, pero un mensaje redactado de forma poco habitual aún puede contener una palabra privada.
-- **Colector en silencio**: `binary_sensor.node_red_audit_collector` se apaga cuando el colector no ha enviado nada durante unos tres minutos, y las tarjetas lo indican. Necesita la paleta 0.13, y el estado es «desconocido» hasta la primera señal. Si dejas de usar Node-RED, desactiva este sensor y recarga la integración.
+- **Colector en silencio**: `binary_sensor.node_red_audit_collector` se apaga cuando el colector no ha enviado nada durante unos tres minutos, y las tarjetas lo indican. El estado es «desconocido» hasta la primera señal. Si dejas de usar Node-RED, desactiva este sensor y recarga la integración.
 - **Disco lleno**: los registros que no se pueden escribir permanecen en memoria, hasta 5.000, y se escriben en cuanto es posible. Un reinicio los pierde.
 - **Diagnóstico**: el menú de la integración, en **Dispositivos y servicios**, descarga un archivo con versiones y recuentos, sin ningún nombre ni valor.
 
@@ -212,29 +212,7 @@ Las opciones de la integración definen cuánto tiempo se conservan los registro
 
 ## Actualización
 
-- **Desde 0.12**: actualiza la integración y la paleta, reinicia ambas y recarga las páginas. Las órdenes MQTT recibidas a partir de ese momento se vinculan a su entidad mediante el descubrimiento MQTT. Los errores indican ahora su causa.
-- **Desde 0.11**: el paquete npm pasa de `@gillevs` a `@gillesvs` para corregir una errata en el nombre. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes, reinicia Node-RED y recarga el editor. Tus flujos no cambian: los tipos de nodo son los mismos. Elimina primero el paquete antiguo: no se pueden instalar los dos a la vez. La integración de Home Assistant no ha cambiado.
-
-  ```bash
-  npm uninstall @gillevs/nodered2homeassistant
-  npm install @gillesvs/nodered2homeassistant
-  ```
-- **Desde 0.9.1**: actualiza la integración, reinicia y recarga la página. La paleta no ha cambiado. La base de datos se convierte al arrancar: después no puedes volver a 0.9 sin borrar `nodered2homeassistant.db`. Para probar la tarjeta grande, añade una vista de tipo **Panel** con `custom:nodered-explorer-card`.
-- **Desde 0.9.0**: actualiza la integración, reinicia y recarga la página. El historial queda reservado a los administradores, y `sensor.node_red_audit` ya no tiene el atributo `records`. La paleta no ha cambiado.
-- **Desde 0.8**: actualiza la integración y la paleta, reinicia ambas y recarga las páginas. Tus nodos **HA audit** siguen funcionando tal como están: **HA action** ahora se llama **Description**, y **Target** se llama **HA entity**.
-- **Desde 0.7**: actualiza la integración, reinicia y recarga la página. La paleta no ha cambiado.
-- **Desde 0.6**: actualiza la integración y reinicia. A partir de ese momento se siguen las automatizaciones y los scripts. Actualiza también la paleta para vincular las automatizaciones con los flujos de Node-RED que inician. La base de datos se convierte al arrancar: después no puedes volver a 0.6 sin borrar `nodered2homeassistant.db`. Si añades MQTT más tarde, recarga la integración.
-- **Desde 0.5**: el paquete npm pasa a llamarse `@gillesvs/nodered2homeassistant`. En el directorio de usuario de Node-RED (`/data` con Docker), ejecuta los comandos siguientes y reinicia Node-RED. Tus flujos no cambian: los tipos de nodo son los mismos. El gestor de paletas no puede hacer este cambio, porque se niega a eliminar nodos en uso.
-
-  ```bash
-  npm uninstall node-red-contrib-home-assistant-flow-audit
-  npm install @gillesvs/nodered2homeassistant
-  ```
-
-  En Home Assistant, la integración adopta su nuevo nombre por sí misma. Se conservan el historial, los ajustes, el sensor y los paneles. Recarga la página si no aparece la vista «Calendar».
-- **Desde 0.4**: actualiza la integración y reinicia. La base de datos se convierte al arrancar. Después no puedes volver a 0.4 sin borrar `nodered2homeassistant.db`. Desde 0.4, solo han cambiado los idiomas de la paleta.
-- **Desde 0.3**: actualiza la integración y la paleta, reinicia, haz clic en **Enable Action node audit** y despliega. Se importan los 100 registros existentes. El estado de `sensor.node_red_audit` pasa a ser el número de registros en 24 horas.
-- **Desde 0.1 o 0.2**: el dominio de Home Assistant pasa a ser `nodered2homeassistant`. Haz una copia de seguridad de tu configuración, elimina la antigua entrada **Node-RED Flow Audit** del dominio `nodered_audit`, instala la nueva integración y añádela desde **Dispositivos y servicios**. Tras una instalación manual, borra también la antigua carpeta `custom_components/nodered_audit`. Los registros existentes se importan. El topic MQTT y el nodo de auditoría manual siguen siendo compatibles.
+Actualiza la integración y la paleta a la vez y lee después las [notas de la versión](https://github.com/gillesvs/nodered2homeassistant/releases): indican los cambios y los pasos que hay que seguir.
 
 ## Elegir cuánto auditar
 
@@ -258,7 +236,7 @@ Cada recorrido se limita a su origen y a sus últimos 63 pasos. El nodo manual *
 
 ## Compatibilidad
 
-Node-RED 3.1 o posterior y Node.js 18 o posterior, con una versión de Node.js compatible con tus paletas. La versión 0.10 se probó con Home Assistant 2026.10.4, la versión 0.9 con Node-RED 5.0.12 y la versión 0.6 con `node-red-contrib-home-assistant-websocket` 0.89.1. Pruebas: `node --test tests/*.test.js`, luego `pip install -r tests/requirements.txt` y `python -m pytest`.
+Node-RED 3.1 o posterior y Node.js 18 o posterior, con una versión de Node.js compatible con tus paletas. Probado con Home Assistant 2026.10.4, Node-RED 5.0.12 y `node-red-contrib-home-assistant-websocket` 0.89.1. Pruebas: `node --test tests/*.test.js`, luego `pip install -r tests/requirements.txt` y `python -m pytest`.
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
 

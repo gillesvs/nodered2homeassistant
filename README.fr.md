@@ -10,7 +10,7 @@ Suivre ce qui agit sur la maison : flux Node-RED, automatisations et scripts Hom
 
 [![Ouvrir dans le Marketplace Home Assistant ou HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gillesvs&repository=nodered2homeassistant&category=integration)
 
-Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQTT ni Node-RED ne sont nécessaires.
+Pour les automatisations et scripts seuls, les étapes 2 et 5 suffisent : ni MQTT ni Node-RED ne sont nécessaires. Si MQTT est ajouté plus tard, recharger l’intégration.
 
 1. Connecter Node-RED et l’intégration MQTT de Home Assistant au même courtier. Autoriser Node-RED à publier sur `nodered_audit/v1/records` et Home Assistant à lire ce topic.
 2. Dans HACS, rechercher **nodered2homeassistant**, télécharger et redémarrer Home Assistant. Ajouter ensuite **nodered2homeassistant** dans **Appareils et services**. Si HACS ne le trouve pas, ajouter d’abord [ce dépôt](https://github.com/gillesvs/nodered2homeassistant) comme dépôt personnalisé de type **Integration**. L’installation manuelle consiste à copier `custom_components/nodered2homeassistant` dans le dossier `custom_components` de la configuration.
@@ -149,7 +149,7 @@ La frise montre quand chaque entité était active et quand une action a eu lieu
 | Probable | Une action visait l’entité au même moment, sans preuve. Cas des commandes MQTT directes |
 | Pas d’action observée | La carte interroge le journal : utilisateur ou origine inconnue |
 
-Pour Node-RED, le lien certain demande la palette 0.4 et un nouveau clic sur **Activer l’audit des nœuds Action**, puis un déploiement.
+Pour Node-RED, le lien certain demande un clic sur **Activer l’audit des nœuds Action**, puis un déploiement.
 
 | Option | Rôle |
 | --- | --- |
@@ -171,7 +171,7 @@ Quand un moteur en lance un autre, le détail montre toute la chaîne, par exemp
 | De | Vers | Lien |
 | --- | --- | --- |
 | Node-RED (nœud Action) | Script ou automatisation appelés, ou automatisation déclenchée par le changement | Oui, si l’audit des nœuds Action est activé |
-| Automatisation ou script | Flux Node-RED lancé par un changement d’état ou un événement | Oui, avec la palette 0.7 ou supérieure |
+| Automatisation ou script | Flux Node-RED lancé par un changement d’état ou un événement | Oui |
 | L’un ou l’autre | L’autre, par un message MQTT ou un webhook | Non : ces messages ne portent pas de contexte. Les deux exécutions apparaissent séparément |
 
 Limites :
@@ -202,7 +202,7 @@ actions:
 L’événement donne aussi `stage` (`error` ou `timeout`), `engine`, `action`, `entities`, `topic`, `observed` et `record`. Une même séquence déclenche au plus un événement par minute, et ce qui réagit à l’événement n’en déclenche jamais un autre.
 
 - **Cause d’une erreur** : le bilan garde la première ligne du message donné par Node-RED. Les textes entre guillemets, les codes, les adresses e-mail, les identifiants longs et la fin des adresses web sont masqués, mais un message rédigé de façon inhabituelle peut encore contenir un mot privé.
-- **Collecteur muet** : `binary_sensor.node_red_audit_collector` passe à l’arrêt quand le collecteur n’a rien envoyé depuis environ trois minutes, et les cartes l’indiquent. La palette 0.13 est nécessaire, et l’état reste « inconnu » jusqu’au premier signal. Si Node-RED n’est plus utilisé, désactiver ce capteur et recharger l’intégration.
+- **Collecteur muet** : `binary_sensor.node_red_audit_collector` passe à l’arrêt quand le collecteur n’a rien envoyé depuis environ trois minutes, et les cartes l’indiquent. L’état reste « inconnu » jusqu’au premier signal. Si Node-RED n’est plus utilisé, désactiver ce capteur et recharger l’intégration.
 - **Disque plein** : les bilans impossibles à écrire restent en mémoire, jusqu’à 5 000, et sont écrits dès que possible. Un redémarrage les perd.
 - **Diagnostic** : le menu de l’intégration, dans **Appareils et services**, télécharge un fichier avec les versions et les nombres, sans aucun nom ni valeur.
 
@@ -210,65 +210,9 @@ L’événement donne aussi `stage` (`error` ou `timeout`), `engine`, `action`, 
 
 La durée de conservation se règle de 1 à 90 jours dans les options de l’intégration. Les bilans sont dans `nodered2homeassistant.db`, à côté de la configuration, avec un plafond de 200 000. Le fichier est inclus dans les sauvegardes de Home Assistant : les écritures sont suspendues pendant la copie, puis reprennent sans perte. Supprimer l’intégration efface aussi cet historique. Seuls les administrateurs peuvent le lire, comme les traces de Home Assistant : les cartes affichent un message aux autres utilisateurs. `sensor.node_red_audit`, visible de tous, ne donne que le nombre de bilans sur 24 heures.
 
-### Mise à niveau depuis 0.12
+## Mise à niveau
 
-Mettre à jour l’intégration et la palette, redémarrer les deux, puis recharger les pages. Les commandes MQTT reçues à partir de là sont reliées à leur entité grâce à la découverte MQTT. Les erreurs indiquent maintenant leur cause.
-
-### Mise à niveau depuis 0.11
-
-Le paquet npm passe de `@gillevs` à `@gillesvs`, pour corriger une coquille dans le nom. Dans le dossier utilisateur de Node-RED (`/data` avec Docker), lancer les commandes ci-dessous, puis redémarrer Node-RED et recharger l’éditeur. Les flux ne changent pas : les types de nœuds sont les mêmes. Retirer d’abord l’ancien paquet : les deux ne peuvent pas être installés ensemble. L’intégration Home Assistant n’a pas changé.
-
-```bash
-npm uninstall @gillevs/nodered2homeassistant
-npm install @gillesvs/nodered2homeassistant
-```
-
-### Mise à niveau depuis 0.10.1
-
-Mettre à jour l’intégration, redémarrer, puis recharger la page. Le premier démarrage est un peu plus long, le temps de préparer la base pour accélérer les cartes. La palette n’a pas changé.
-
-### Mise à niveau depuis 0.9.0
-
-Mettre à jour l’intégration, redémarrer, puis recharger la page. L’historique est maintenant réservé aux administrateurs et `sensor.node_red_audit` n’a plus d’attribut `records`. La palette n’a pas changé.
-
-### Mise à niveau depuis 0.9
-
-Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé. La base est convertie au démarrage : le retour à 0.9 demande ensuite de supprimer `nodered2homeassistant.db`. Pour essayer la grande carte, ajouter une vue de type **Panneau** avec `custom:nodered-explorer-card`.
-
-### Mise à niveau depuis 0.8
-
-Mettre à jour l’intégration et la palette, redémarrer les deux, puis recharger les pages. Les nœuds **Audit HA** en place fonctionnent sans modification : **Action HA** s’appelle maintenant **Description**, et **Cible** s’appelle **Entité HA**.
-
-### Mise à niveau depuis 0.7
-
-Mettre à jour l’intégration, redémarrer, puis recharger la page. La palette n’a pas changé.
-
-### Mise à niveau depuis 0.6
-
-Mettre à jour l’intégration et redémarrer. Les automatisations et scripts sont suivis à partir de ce moment. Mettre aussi à jour la palette, pour relier les automatisations aux flux Node-RED qu’elles lancent. La base est convertie au démarrage : le retour à 0.6 demande ensuite de supprimer `nodered2homeassistant.db`. Si MQTT est ajouté plus tard, recharger l’intégration.
-
-### Mise à niveau depuis 0.5
-
-Le paquet npm devient `@gillesvs/nodered2homeassistant`. Dans le dossier utilisateur de Node-RED (`/data` avec Docker), lancer les commandes ci-dessous, puis redémarrer Node-RED. Les flux ne changent pas : les types de nœuds sont les mêmes. Le gestionnaire de palettes ne permet pas cet échange, car il refuse de retirer des nœuds utilisés.
-
-```bash
-npm uninstall node-red-contrib-home-assistant-flow-audit
-npm install @gillesvs/nodered2homeassistant
-```
-
-Dans Home Assistant, l’intégration prend son nouveau nom toute seule. L’historique, les réglages, le capteur et les tableaux de bord sont conservés. Recharger la page si la vue « Calendrier » n’apparaît pas.
-
-### Mise à niveau depuis 0.4
-
-Mettre à jour l’intégration et redémarrer. La base est convertie au démarrage. Un retour à la 0.4 n’est ensuite plus possible sans supprimer `nodered2homeassistant.db`. Depuis la 0.4, seules les langues de la palette ont changé.
-
-### Mise à niveau depuis 0.3
-
-Mettre à jour l’intégration et la palette, redémarrer, puis cliquer sur **Activer l’audit des nœuds Action** et déployer. Les 100 bilans existants sont importés. L’état de `sensor.node_red_audit` devient le nombre de bilans sur 24 heures.
-
-### Mise à niveau depuis 0.1 ou 0.2
-
-Le domaine Home Assistant devient `nodered2homeassistant`. Sauvegarder la configuration, retirer l’ancienne entrée **Node-RED Flow Audit** du domaine `nodered_audit`, installer la nouvelle intégration et l’ajouter depuis **Appareils et services**. Lors d’une installation manuelle, retirer aussi l’ancien dossier `custom_components/nodered_audit`. Le nouveau capteur recharge le même fichier `.storage/nodered_audit.records`. Vérifier l’identifiant d’entité dans le tableau de bord. Le topic MQTT et le nœud d’audit manuel restent compatibles.
+Mettre à jour l’intégration et la palette ensemble, puis lire les [notes de version](https://github.com/gillesvs/nodered2homeassistant/releases) : elles donnent les nouveautés et les étapes à suivre.
 
 ## Choisir le volume d’audit
 
@@ -290,7 +234,7 @@ Chaque parcours est limité à son origine et ses 63 dernières étapes. Le nœu
 
 ## Compatibilité
 
-Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Version 0.10 testée avec Home Assistant 2026.10.4, version 0.9 avec Node-RED 5.0.12, et version 0.6 avec `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
+Node-RED 3.1 ou supérieur et Node.js 18 ou supérieur, avec une version de Node.js prise en charge par les palettes installées. Testé avec Home Assistant 2026.10.4, Node-RED 5.0.12 et `node-red-contrib-home-assistant-websocket` 0.89.1. Tests : `node --test tests/*.test.js`, puis `pip install -r tests/requirements.txt` et `python -m pytest`.
 
 
 <a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
